@@ -1,0 +1,2008 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>台灣全車種即時行車 HUD v1.25</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+      background: #0b0d10;
+      color: #f4f4f5;
+      overflow: hidden;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .oem-card {
+      background: #14171c;
+      border: 1px solid #262b34;
+    }
+    .oem-group {
+      background: #181c23;
+      border: 1px solid #262b34;
+      border-radius: 14px;
+    }
+    .speed-ring {
+      width: 76px;
+      height: 76px;
+      border-radius: 9999px;
+      background: #ffffff;
+      border: 7px solid #dc2626;
+      color: #09090b;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 0 0 4px rgba(11, 13, 16, 0.85), 0 10px 24px rgba(0, 0, 0, 0.65);
+    }
+    .overspeed-glow {
+      box-shadow: inset 0 0 80px rgba(220, 38, 38, 0.65);
+    }
+    .cam-warn-glow {
+      box-shadow: inset 0 0 70px rgba(245, 158, 11, 0.45);
+    }
+    @keyframes urgentPulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.012); }
+    }
+    .urgent-banner {
+      animation: urgentPulse 0.9s ease-in-out infinite;
+    }
+    .hud-mirror {
+      transform: scaleX(-1);
+    }
+    #gauge-arc {
+      transition: stroke-dashoffset 0.35s ease-out, stroke 0.25s ease;
+    }
+    @media (max-height: 480px) {
+      .landscape-scale { transform: scale(0.76); transform-origin: center; }
+      #cam-alert-banner { padding-top: 0.4rem; padding-bottom: 0.4rem; }
+      #tl-card { transform: scale(0.86); transform-origin: bottom right; }
+    }
+  </style>
+</head>
+<body id="app-body" class="h-[100dvh] w-screen overflow-hidden flex flex-col justify-between px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))] sm:p-6 transition-shadow duration-200">
+
+  <!-- Clean Top Bar -->
+  <header class="relative z-30 max-w-2xl w-full mx-auto flex items-center justify-between gap-2 shrink-0">
+    <div class="flex items-center gap-2 min-w-0">
+      <span id="gps-dot" class="w-2 h-2 rounded-full bg-zinc-500 shrink-0"></span>
+      <span id="speed-src" class="text-xs font-medium text-zinc-400 truncate">GPS 連線中</span>
+    </div>
+    <div class="flex items-center gap-2 shrink-0">
+      <button id="btn-test-panel" type="button" class="hidden min-h-[42px] px-2.5 py-2 rounded-xl bg-[#1a1e26] active:bg-[#2a303d] border border-[#2c323f] text-amber-300 text-xs font-bold cursor-pointer">模擬</button>
+      <button id="btn-bg-pip" type="button" class="min-h-[42px] px-2.5 py-2 rounded-xl bg-[#1a1e26] active:bg-[#2a303d] border border-[#2c323f] text-sky-300 text-xs font-bold cursor-pointer">背景</button>
+      <button id="btn-log-speed" type="button" class="min-h-[42px] px-2.5 py-2 rounded-xl bg-[#1a1e26] active:bg-[#2a303d] border border-[#2c323f] text-emerald-300 text-xs font-bold cursor-pointer">記車速</button>
+      <button id="btn-view-logs" type="button" class="min-h-[42px] px-3 py-2 rounded-xl bg-[#1a1e26] active:bg-[#2a303d] border border-[#2c323f] text-zinc-200 text-xs font-bold cursor-pointer">紀錄</button>
+      <button id="btn-settings" type="button" class="min-h-[42px] px-4 py-2 rounded-xl bg-[#1a1e26] active:bg-[#2a303d] border border-[#343b4a] text-zinc-100 text-sm font-bold cursor-pointer">設定</button>
+    </div>
+  </header>
+
+  <!-- Pure Minimal HUD: Circular Speed + Circular Speed Limit + Bottom-Right Vertical Traffic Light -->
+  <main class="max-w-2xl w-full mx-auto flex-1 flex flex-col items-center justify-center gap-4 min-h-0 py-2 relative">
+
+    <!-- Prominent Dynamic 10m Safe-Pass / Advance / Hotspot Alert Banner -->
+    <section id="cam-alert-banner" class="hidden w-full rounded-2xl px-4 py-3 border-2 flex items-center justify-between gap-3 transition-all shrink-0 shadow-xl z-20">
+      <div class="flex items-center gap-3 min-w-0">
+        <span id="cam-alert-icon" class="text-lg font-black leading-none shrink-0 px-2 py-1 rounded-lg bg-black/20">!</span>
+        <div class="min-w-0">
+          <div id="cam-alert-title" class="text-sm sm:text-base font-bold leading-tight truncate">前方測速照相</div>
+          <div id="cam-alert-sub" class="text-xs font-medium opacity-90 truncate mt-0.5">--</div>
+        </div>
+      </div>
+      <div class="text-right shrink-0">
+        <div id="cam-alert-badge" class="px-2.5 py-1 rounded-lg text-xs font-bold tracking-wide">--</div>
+      </div>
+    </section>
+
+    <!-- Center Hero: OEM Circular Speedometer + Circular Road Speed Limit -->
+    <div id="hud-gauge-wrap" class="relative flex items-center justify-center landscape-scale transition-transform">
+      <section id="speed-card" class="oem-card relative w-64 h-64 sm:w-80 sm:h-80 rounded-full border-2 border-emerald-400/40 flex flex-col items-center justify-center text-center transition-colors overflow-hidden">
+        <svg viewBox="0 0 220 220" class="absolute inset-0 w-full h-full pointer-events-none">
+          <circle cx="110" cy="110" r="104" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+          <circle id="gauge-track" cx="110" cy="110" r="95" fill="none" stroke="rgba(52,211,153,0.14)" stroke-width="10" stroke-dasharray="448 604" stroke-dashoffset="0" stroke-linecap="round" transform="rotate(135 110 110)"/>
+          <circle cx="110" cy="110" r="82" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="2.5" stroke-dasharray="2 14.5" transform="rotate(135 110 110)"/>
+          <circle cx="110" cy="110" r="76" fill="none" stroke="rgba(255,255,255,0.04)" stroke-width="1"/>
+          <circle id="gauge-arc" cx="110" cy="110" r="95" fill="none" stroke="#34d399" stroke-width="10" stroke-dasharray="448 604" stroke-dashoffset="448" stroke-linecap="round" transform="rotate(135 110 110)"/>
+        </svg>
+        <div class="relative z-10 flex flex-col items-center justify-center px-5">
+          <span id="over-pill" class="hidden mb-1 px-2.5 py-0.5 rounded bg-red-600 text-white text-[11px] font-bold tracking-wider">超速</span>
+          <span id="hud-speed" class="text-7xl sm:text-8xl font-extrabold tabular-nums tracking-tight text-white leading-none">--</span>
+          <span class="text-xs font-semibold text-zinc-400 tracking-widest mt-1.5">KM/H</span>
+          <div id="hud-road-chip" class="mt-3 px-3 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-[11px] font-medium text-zinc-300 max-w-[175px] sm:max-w-[215px] truncate">等待定位</div>
+        </div>
+      </section>
+
+      <!-- Circular Taiwan Speed Limit Sign -->
+      <div class="speed-ring absolute -right-4 sm:-right-7 top-2 sm:top-4 scale-100 sm:scale-110" title="道路速限">
+        <span id="lbl-limit-ring" class="text-[10px] font-bold text-zinc-500 leading-none">速限</span>
+        <span id="hud-limit" class="text-3xl font-black leading-none mt-0.5">--</span>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Compact Vertical Rectangle Traffic Light in Bottom-Right Corner -->
+  <section id="tl-card" class="hidden fixed bottom-4 right-4 z-30 oem-card w-20 sm:w-24 rounded-xl px-2 py-2.5 flex flex-col items-center gap-1.5 shadow-xl transition-colors">
+    <div class="bg-[#090b0e] rounded-lg px-2 py-1.5 flex flex-col items-center gap-1.5 border border-[#232833]">
+      <div id="tl-r" class="w-4 h-4 rounded-full bg-red-950 transition-all"></div>
+      <div id="tl-y" class="w-4 h-4 rounded-full bg-amber-950 transition-all"></div>
+      <div id="tl-g" class="w-4 h-4 rounded-full bg-emerald-950 transition-all"></div>
+    </div>
+    <div id="tl-sec-wrap" class="flex items-baseline justify-center gap-0.5">
+      <span id="tl-sec" class="text-xl sm:text-2xl font-extrabold tabular-nums text-white leading-none">--</span>
+      <span id="tl-unit" class="text-[10px] font-semibold text-zinc-400">秒</span>
+    </div>
+    <div id="tl-state" class="text-[10px] font-semibold text-zinc-300 text-center leading-tight truncate w-full">號誌</div>
+    <div id="tl-dist" class="text-[10px] font-medium text-zinc-400 leading-none">--</div>
+    <div id="tl-to-red" class="hidden">偵測中</div>
+  </section>
+
+  <div id="toast-box" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] pointer-events-none flex flex-col gap-1.5 w-[86%] max-w-xs"></div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+    <div class="bg-[#111318] border border-[#262b34] rounded-2xl w-full max-w-md p-5 flex flex-col gap-3.5 max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div class="flex items-center justify-between gap-2 pb-1 border-b border-white/[0.06]">
+        <h2 id="set-title" class="text-base font-bold text-white">系統設定</h2>
+        <div class="flex items-center gap-2">
+          <button id="btn-open-manual" type="button" class="px-2.5 py-1 rounded-lg bg-[#1d222b] hover:bg-[#272d38] border border-[#303746] text-zinc-200 text-xs font-semibold">使用說明</button>
+          <button id="close-settings" type="button" aria-label="關閉設定" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/5 transition-colors"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+        </div>
+      </div>
+
+      <!-- Road & Nearest Camera Status -->
+      <div class="oem-group p-3 flex flex-col gap-1.5 text-xs">
+        <div class="flex items-center justify-between gap-2">
+          <span id="road-title" class="font-semibold text-zinc-100 truncate">等待 GPS 定位</span>
+          <span id="gps-acc" class="text-[11px] text-zinc-400 shrink-0">--</span>
+        </div>
+        <div id="road-sub" class="text-[11px] text-zinc-400 truncate">定位完成後自動讀取道路速限</div>
+        <div class="pt-1.5 mt-1 border-t border-white/[0.06] flex items-center justify-between gap-2">
+          <span id="radar-title" class="text-zinc-300 font-medium truncate">1 公里內無測速點</span>
+          <span id="radar-dist" class="text-white font-bold tabular-nums shrink-0">--</span>
+        </div>
+        <div id="radar-sub" class="text-[10px] text-zinc-500 truncate">測速資料庫就緒</div>
+      </div>
+
+      <!-- Language & Voice -->
+      <div class="oem-group p-3 flex flex-col gap-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span id="lbl-lang" class="text-xs font-semibold text-zinc-300">語言</span>
+          <div class="flex gap-1">
+            <button data-lang="zh-TW" type="button" class="lang-btn px-2.5 py-1 rounded-md bg-zinc-200 text-zinc-900 text-[11px] font-bold">繁中</button>
+            <button data-lang="en-US" type="button" class="lang-btn px-2.5 py-1 rounded-md bg-[#222732] text-zinc-300 text-[11px] font-semibold">EN</button>
+            <button data-lang="ja-JP" type="button" class="lang-btn px-2.5 py-1 rounded-md bg-[#222732] text-zinc-300 text-[11px] font-semibold">日本語</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-voice" type="button" class="py-2 rounded-lg bg-[#222732] border border-[#2f3644] text-zinc-100 text-xs font-semibold">語音：開</button>
+          <button id="btn-test-sound" type="button" class="py-2 rounded-lg bg-[#222732] hover:bg-[#2b3140] border border-[#2f3644] text-zinc-200 text-xs font-semibold">試音測試</button>
+        </div>
+
+        <div class="flex items-center justify-between gap-3 text-xs">
+          <span id="lbl-rate" class="text-zinc-400 font-medium shrink-0">播報語速 <span id="rate-val" class="text-zinc-100 font-bold">1.1x</span></span>
+          <input id="voice-rate" type="range" min="0.8" max="1.5" step="0.1" value="1.1" class="w-full accent-zinc-200" />
+        </div>
+        <div class="flex items-center justify-between gap-3 text-xs">
+          <span id="lbl-vol" class="text-zinc-400 font-medium shrink-0">警示音量 <span id="vol-val" class="text-zinc-100 font-bold">80%</span></span>
+          <input id="sound-vol" type="range" min="0.1" max="1.0" step="0.1" value="0.8" class="w-full accent-zinc-200" />
+        </div>
+        <div class="flex flex-col gap-1.5 text-xs pt-1 border-t border-white/[0.06]">
+          <span id="lbl-over-mode" class="text-zinc-400 font-medium">超速提醒聲音</span>
+          <div class="grid grid-cols-4 gap-1">
+            <button data-om="both" type="button" class="om-btn py-1.5 px-1 rounded-lg bg-zinc-200 text-zinc-900 text-[10px] font-bold">語音+提示</button>
+            <button data-om="beep" type="button" class="om-btn py-1.5 px-1 rounded-lg bg-[#222732] text-zinc-300 text-[10px] font-semibold">僅提示音</button>
+            <button data-om="voice" type="button" class="om-btn py-1.5 px-1 rounded-lg bg-[#222732] text-zinc-300 text-[10px] font-semibold">僅語音</button>
+            <button data-om="silent" type="button" class="om-btn py-1.5 px-1 rounded-lg bg-[#222732] text-zinc-300 text-[10px] font-semibold">僅畫面</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interface Mode & Layout -->
+      <div class="oem-group p-3 flex flex-col gap-2.5">
+        <div id="lbl-ui" class="text-xs font-semibold text-zinc-300">顯示與介面模式</div>
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <span id="lbl-theme" class="text-zinc-400 font-medium">介面模式</span>
+          <div class="grid grid-cols-3 gap-1.5">
+            <button data-theme="comfort" type="button" class="theme-btn py-1.5 px-3 rounded-lg bg-zinc-200 text-zinc-900 text-[11px] font-bold">日常</button>
+            <button data-theme="night" type="button" class="theme-btn py-1.5 px-3 rounded-lg bg-[#222732] text-zinc-300 text-[11px] font-semibold">夜間</button>
+            <button data-theme="sport" type="button" class="theme-btn py-1.5 px-3 rounded-lg bg-[#222732] text-zinc-300 text-[11px] font-semibold">競速</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <button id="btn-mirror" type="button" class="py-2 px-2 rounded-lg bg-[#222732] border border-[#2f3644] text-zinc-200 font-semibold">前擋鏡像：關</button>
+          <button id="btn-tl-pos" type="button" class="py-2 px-2 rounded-lg bg-[#222732] border border-[#2f3644] text-zinc-200 font-semibold">紅綠燈：右下</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <button id="btn-tl-sec" type="button" class="py-2 px-2 rounded-lg bg-[#222732] border border-[#2f3644] text-zinc-200 font-semibold">紅綠燈倒數：開</button>
+          <button id="btn-bg-mode" type="button" class="py-2 px-2 rounded-lg bg-[#222732] border border-[#2f3644] text-zinc-200 font-semibold">背景模式：關</button>
+        </div>
+        <button id="btn-dim-screen" type="button" class="w-full py-2 px-2 rounded-lg bg-[#1d222b] border border-[#2f3644] text-zinc-300 text-xs font-semibold">進入黑屏省電聽語音</button>
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <span id="lbl-size" class="text-zinc-400 font-medium">車速錶大小</span>
+          <div class="flex gap-1">
+            <button data-scale="0.85" type="button" class="scale-btn px-2.5 py-1 rounded-md bg-[#222732] text-[11px] font-semibold text-zinc-300">小</button>
+            <button data-scale="1" type="button" class="scale-btn px-2.5 py-1 rounded-md bg-zinc-200 text-[11px] font-bold text-zinc-900">中</button>
+            <button data-scale="1.15" type="button" class="scale-btn px-2.5 py-1 rounded-md bg-[#222732] text-[11px] font-semibold text-zinc-300">大</button>
+          </div>
+        </div>
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <span id="lbl-pip-size" class="text-zinc-400 font-medium">背景浮窗大小</span>
+          <div class="flex gap-1">
+            <button data-pip="sm" type="button" class="pip-btn px-2.5 py-1 rounded-md bg-zinc-200 text-[11px] font-bold text-zinc-900">小</button>
+            <button data-pip="md" type="button" class="pip-btn px-2.5 py-1 rounded-md bg-[#222732] text-[11px] font-semibold text-zinc-300">中</button>
+            <button data-pip="lg" type="button" class="pip-btn px-2.5 py-1 rounded-md bg-[#222732] text-[11px] font-semibold text-zinc-300">大</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Vehicle Class -->
+      <div class="oem-group p-3">
+        <div class="flex items-center justify-between mb-2">
+          <span id="lbl-veh" class="text-xs font-semibold text-zinc-300">載具車種</span>
+          <span id="top-veh-pill" class="text-[11px] font-semibold text-zinc-400">多元化</span>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button data-v="taxi" type="button" class="v-btn py-2 rounded-lg bg-zinc-200 text-zinc-900 text-xs font-bold">多元化</button>
+          <button data-v="car" type="button" class="v-btn py-2 rounded-lg bg-[#222732] text-xs font-semibold text-zinc-300">小客車</button>
+          <button data-v="scooter" type="button" class="v-btn py-2 rounded-lg bg-[#222732] text-xs font-semibold text-zinc-300">白牌機車</button>
+          <button data-v="heavy_moto" type="button" class="v-btn py-2 rounded-lg bg-[#222732] text-xs font-semibold text-zinc-300">黃紅牌</button>
+          <button data-v="truck" type="button" class="v-btn py-2 rounded-lg bg-[#222732] text-xs font-semibold text-zinc-300">大貨車</button>
+          <button data-v="bike" type="button" class="v-btn py-2 rounded-lg bg-[#222732] text-xs font-semibold text-zinc-300">自行車</button>
+        </div>
+        <div id="footer-tip" class="text-[11px] text-zinc-500 mt-2 truncate">多元化營業車：依道路速限行駛</div>
+      </div>
+
+      <!-- Quick Road Report & Frequent Hotspot -->
+      <div class="oem-group p-3">
+        <div id="lbl-rep" class="text-xs font-semibold text-zinc-300 mb-2">路況回報與經常出沒點（標記目前位置）</div>
+        <div class="grid grid-cols-5 gap-1">
+          <button data-r="hotspot" type="button" class="r-btn py-2 rounded-lg bg-[#2a2232] hover:bg-[#352b40] border border-purple-500/40 text-center text-[10px] font-bold text-purple-200">常出沒點</button>
+          <button data-r="mobile" type="button" class="r-btn py-2 rounded-lg bg-[#222732] hover:bg-[#2a303d] border border-[#2f3644] text-center text-[10px] font-semibold text-zinc-200">流動測速</button>
+          <button data-r="debris" type="button" class="r-btn py-2 rounded-lg bg-[#222732] hover:bg-[#2a303d] border border-[#2f3644] text-center text-[10px] font-semibold text-zinc-200">掉落物</button>
+          <button data-r="accident" type="button" class="r-btn py-2 rounded-lg bg-[#222732] hover:bg-[#2a303d] border border-[#2f3644] text-center text-[10px] font-semibold text-zinc-200">事故</button>
+          <button data-r="congestion" type="button" class="r-btn py-2 rounded-lg bg-[#222732] hover:bg-[#2a303d] border border-[#2f3644] text-center text-[10px] font-semibold text-zinc-200">塞車</button>
+        </div>
+      </div>
+
+      <!-- External API -->
+      <div class="oem-group p-3 flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2">
+          <span id="lbl-api" class="text-xs font-semibold text-zinc-300">外部交控 / TDX API（HTTPS）</span>
+          <span id="api-status" class="text-[11px] font-medium text-zinc-400">未設定</span>
+        </div>
+        <input id="api-endpoint" type="url" placeholder="https://your-worker.workers.dev" class="w-full bg-[#0b0d10] border border-[#2c323f] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-400" />
+        <button id="btn-save-api" type="button" class="py-1.5 rounded-lg bg-zinc-200 hover:bg-white text-zinc-900 font-bold text-xs">儲存並連線</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btn-retry-gps" type="button" class="py-2 rounded-lg bg-[#1d222b] border border-[#2f3644] text-zinc-200 text-xs font-semibold">重新定位 GPS</button>
+        <button id="btn-clear-priv" type="button" class="py-2 rounded-lg bg-[#1d222b] border border-[#3f292d] text-rose-300 text-xs font-semibold">清除本機位置紀錄</button>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06] text-xs">
+        <div class="flex items-center gap-1.5">
+          <span id="cam-count-tag" class="text-zinc-400 font-medium">載入中...</span>
+          <span class="text-[10px] font-semibold text-zinc-500">v1.25</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="btn-update-cams" type="button" class="px-2.5 py-1.5 rounded-lg bg-zinc-200 hover:bg-white text-zinc-900 font-bold">更新測速資料庫</button>
+          <label class="px-2.5 py-1.5 rounded-lg bg-[#1d222b] hover:bg-[#272d38] border border-[#2f3644] text-zinc-200 font-semibold cursor-pointer">
+            <span id="lbl-import">匯入 CSV</span>
+            <input id="csv-file" type="file" accept=".csv,.json" class="hidden" />
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Illustrated User Manual Modal -->
+  <div id="manual-modal" class="hidden fixed inset-0 z-[55] bg-black/90 flex items-center justify-center p-4">
+    <div class="bg-[#111318] border border-[#262b34] rounded-2xl w-full max-w-lg px-5 pb-5 pt-0 flex flex-col gap-4 max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div class="sticky top-0 z-10 bg-[#111318] pt-4 pb-2.5 border-b border-white/[0.06] flex items-center justify-between">
+        <h2 id="man-title" class="text-base font-bold text-white">使用說明與圖解</h2>
+        <button id="close-manual" type="button" aria-label="關閉手冊" class="p-1.5 rounded-lg text-zinc-400 hover:text-white"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      </div>
+
+      <div class="p-3.5 rounded-2xl bg-[#181c23] border border-[#262b34] flex flex-col gap-2">
+        <div class="text-xs font-bold text-emerald-300">1. 前 10 公尺安全減速與測速預告</div>
+        <svg viewBox="0 0 360 110" class="w-full rounded-xl bg-[#0b0d10] border border-[#262b34]">
+          <line x1="20" y1="80" x2="340" y2="80" stroke="#475569" stroke-width="2.5" stroke-dasharray="6 4"/>
+          <rect x="28" y="56" width="40" height="20" rx="5" fill="#38bdf8"/>
+          <text x="48" y="69" fill="#082f49" font-size="8" text-anchor="middle" font-weight="bold">目前車速</text>
+          <path d="M74 66 L248 66" stroke="#f59e0b" stroke-width="2" stroke-dasharray="4 3"/>
+          <text x="160" y="58" fill="#fcd34d" font-size="8" text-anchor="middle" font-weight="bold">300m 預告 · 依車種減速距離</text>
+          <line x1="255" y1="30" x2="255" y2="88" stroke="#10b981" stroke-width="2" stroke-dasharray="3 2"/>
+          <text x="255" y="23" fill="#34d399" font-size="8" text-anchor="middle" font-weight="bold">前10m安全線</text>
+          <rect x="302" y="42" width="26" height="34" rx="4" fill="#e11d48"/>
+          <circle cx="315" cy="56" r="6" fill="#09090b" stroke="#ffffff" stroke-width="1.5"/>
+          <text x="315" y="98" fill="#fda4af" font-size="8" text-anchor="middle" font-weight="bold">測速點</text>
+        </svg>
+        <p class="text-[11px] text-zinc-300 leading-relaxed">前方 300 公尺內有測速點或經常出沒點時會先預告一次；進入需減速距離時會改為琥珀／紅底警告，確保在測速前 10 公尺安全降至速限。</p>
+      </div>
+
+      <div class="p-3.5 rounded-2xl bg-[#181c23] border border-[#262b34] flex flex-col gap-2">
+        <div class="text-xs font-bold text-amber-300">2. 高架防誤抓、防休眠與背景模式</div>
+        <p class="text-[11px] text-zinc-300 leading-relaxed">在國道高架路段高速行駛時會自動忽略橋下平路與低速照相；開啟「背景模式」或「黑屏省電」並輕點螢幕一次，即可維持背景音訊保活與語音提醒。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pass Speed Log Modal -->
+  <div id="log-modal" class="hidden fixed inset-0 z-[55] bg-black/85 flex items-center justify-center p-4">
+    <div class="bg-[#111318] border border-[#262b34] rounded-2xl w-full max-w-md px-5 pb-5 pt-0 flex flex-col gap-3 max-h-[85vh] overflow-y-auto shadow-2xl">
+      <div class="sticky top-0 z-10 bg-[#111318] pt-4 pb-2.5 border-b border-white/[0.06] flex items-center justify-between gap-2">
+        <h2 id="log-title" class="text-base font-bold text-white">通過車速紀錄</h2>
+        <div class="flex items-center gap-2">
+          <button id="btn-clear-logs" type="button" class="px-2.5 py-1 rounded-lg bg-[#1d222b] border border-[#3f292d] text-rose-300 text-xs font-semibold">清空</button>
+          <button id="close-logs" type="button" aria-label="關閉紀錄" class="p-1.5 rounded-lg text-zinc-400 hover:text-white"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+        </div>
+      </div>
+      <div id="log-list" class="flex flex-col gap-2 text-xs">
+        <div class="text-zinc-500 text-center py-6">尚無通過紀錄（通過測速點 25m 內自動記錄，或點擊上方「記車速」手動記錄）</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Background Power-Save Overlay -->
+  <div id="bg-dim-overlay" class="hidden fixed inset-0 z-[70] bg-black flex flex-col items-center justify-center text-center p-6 select-none">
+    <div id="bg-dim-spd" class="text-5xl font-bold tabular-nums text-zinc-700">--</div>
+    <div id="bg-dim-status" class="text-xs text-zinc-700 mt-3">背景省電模式運作中 · 輕點兩下喚醒畫面</div>
+  </div>
+
+  <!-- Compact Floating Mini-HUD (Clean drag & two-finger pinch zoom) -->
+  <section id="mini-hud" class="hidden fixed top-16 right-4 z-[65] bg-[#0e1117]/95 border border-[#343b4a] rounded-2xl px-3.5 py-2.5 shadow-2xl flex items-center gap-3 select-none touch-none">
+    <div>
+      <div class="flex items-baseline gap-1">
+        <span id="mini-spd" class="text-2xl font-black tabular-nums text-white leading-none">--</span>
+        <span class="text-[10px] font-bold text-zinc-400">km/h</span>
+      </div>
+      <div id="mini-cam" class="text-[10px] font-medium text-sky-300 mt-0.5 truncate max-w-[110px]">背景播報中</div>
+    </div>
+    <div class="w-9 h-9 rounded-full bg-white border-[3px] border-red-600 flex items-center justify-center text-xs font-black text-zinc-900 shrink-0" id="mini-lim">--</div>
+    <button id="btn-close-mini" type="button" aria-label="關閉背景浮窗" class="p-1 text-zinc-400 hover:text-white text-xs font-bold">✕</button>
+  </section>
+
+  <!-- Hidden Canvas & Video for OS-Level Picture-in-Picture Floating Speedometer -->
+  <canvas id="pip-canvas" width="220" height="110" class="hidden"></canvas>
+  <video id="pip-video" class="hidden" playsinline muted autoplay></video>
+
+  <!-- Test Simulator Drawer (Only visible in Test Edition) -->
+  <section id="test-panel" class="hidden fixed bottom-4 left-4 z-40 oem-card w-64 sm:w-72 rounded-xl p-3 shadow-2xl flex flex-col gap-2 text-xs">
+    <div class="flex items-center justify-between">
+      <span id="lbl-sim-title" class="font-bold text-zinc-200">路線模擬測試</span>
+      <div class="flex items-center gap-1">
+        <button id="btn-auto-run" type="button" class="px-2 py-0.5 rounded bg-zinc-200 text-zinc-900 font-bold text-[10px]">暫停</button>
+        <button id="btn-sim-toggle" type="button" class="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold text-[10px]">模擬中</button>
+      </div>
+    </div>
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-zinc-400 font-medium shrink-0">車速 <span id="sim-spd-val" class="text-zinc-100 font-bold">58</span> km/h</span>
+      <input id="sim-spd" type="range" min="0" max="140" value="58" class="w-full accent-zinc-200" />
+    </div>
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-zinc-400 font-medium shrink-0">距照相 <span id="sim-dist-val" class="text-zinc-100 font-bold">260</span> m</span>
+      <input id="sim-dist" type="range" min="10" max="350" value="260" class="w-full accent-zinc-200" />
+    </div>
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-zinc-400 font-medium shrink-0">路段</span>
+      <select id="sim-leg" class="w-full bg-[#0b0d10] border border-[#2c323f] rounded-lg px-2 py-1 text-[11px] text-zinc-200 font-medium">
+        <option value="0" selected>1. 台北火車站 (速限50)</option>
+        <option value="1">2. 國道1號 圓山 (速限90)</option>
+        <option value="2">3. 國道1號 楊梅段 (速限110)</option>
+        <option value="3">4. 國道1號 台中段 (速限110)</option>
+        <option value="4">5. 國道1號 台南段 (速限110)</option>
+        <option value="5">6. 高雄火車站 (速限50)</option>
+      </select>
+    </div>
+    <div class="grid grid-cols-4 gap-1 pt-0.5">
+      <button data-tl="green" type="button" class="sim-tl-btn py-1 rounded bg-[#1d222b] border border-[#2f3644] text-emerald-400 font-semibold text-[10px]">綠燈</button>
+      <button data-tl="red" type="button" class="sim-tl-btn py-1 rounded bg-[#1d222b] border border-[#2f3644] text-rose-400 font-semibold text-[10px]">紅燈</button>
+      <button data-tl="yellow" type="button" class="sim-tl-btn py-1 rounded bg-[#1d222b] border border-[#2f3644] text-amber-400 font-semibold text-[10px]">黃燈</button>
+      <button data-tl="go" type="button" class="sim-tl-btn py-1 rounded bg-[#1d222b] border border-[#2f3644] text-zinc-200 font-semibold text-[10px]">起步</button>
+    </div>
+  </section>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const TW = { minLat: 21.5, maxLat: 26.8, minLng: 118.0, maxLng: 122.5 };
+      function inTW(lat, lng) {
+        return typeof lat === 'number' && typeof lng === 'number' && !Number.isNaN(lat) && !Number.isNaN(lng) &&
+          lat >= TW.minLat && lat <= TW.maxLat && lng >= TW.minLng && lng <= TW.maxLng;
+      }
+
+      const VEH = {
+        taxi: { pill: '多元化', cap: 110, decel: 3.2, react: 0.8, tip: '多元化營業車：依道路速限行駛' },
+        car: { pill: '小客車', cap: 110, decel: 3.2, react: 0.8, tip: '自用小客車：全路網通行（依道路速限行駛）' },
+        scooter: { pill: '白牌機車', cap: 70, decel: 2.8, react: 0.8, tip: '白牌機車：禁行國道與快速道路，注意兩段式左轉' },
+        heavy_moto: { pill: '黃紅牌', cap: 90, decel: 3.5, react: 0.8, tip: '黃紅牌重機：可行駛快速道路，國道目前禁行' },
+        truck: { pill: '大貨車', cap: 80, decel: 2.2, react: 1.0, tip: '大貨車：禁行內側車道，注意橋梁限高限重' },
+        bike: { pill: '自行車', cap: 25, decel: 2.4, react: 0.8, tip: '自行車／電輔車：僅限慢車道（上限 25 km/h）' }
+      };
+
+      const CAMERAS = [];
+      const DEFAULT_HOTSPOTS = [
+        { name: '國道1號 泰山－五股北上經常出沒', limit: 100, lat: 25.0645, lng: 121.4348, dir: '北上', type: 'hotspot' },
+        { name: '國道1號 楊梅－湖口南下經常出沒', limit: 110, lat: 24.9062, lng: 121.1165, dir: '南下', type: 'hotspot' },
+        { name: '國道1號 彰化－員林經常出沒', limit: 110, lat: 24.0061, lng: 120.5284, dir: '南北雙向', type: 'hotspot' },
+        { name: '國道1號 仁德－路竹經常出沒', limit: 110, lat: 22.9125, lng: 120.2442, dir: '南北雙向', type: 'hotspot' },
+        { name: '國道3號 龍潭－關西經常出沒', limit: 110, lat: 24.8235, lng: 121.1965, dir: '南北雙向', type: 'hotspot' },
+        { name: '國道3號 中興－竹山經常出沒', limit: 110, lat: 23.8655, lng: 120.6685, dir: '南北雙向', type: 'hotspot' },
+        { name: '台61線 西濱快速道路經常出沒', limit: 90, lat: 24.4820, lng: 120.6720, dir: '南北雙向', type: 'hotspot' },
+        { name: '台88線 鳳山－大寮經常出沒', limit: 90, lat: 22.5965, lng: 120.3885, dir: '東西雙向', type: 'hotspot' }
+      ];
+      const HOTSPOTS = [...DEFAULT_HOTSPOTS];
+      // 來源：全台各縣市警察局及國道公路警察局公告移動式測速重點路段
+      const HOTSPOT_ROADS = [
+        // 雙北・基隆
+        '洲美快速道路', '環東大道', '仰德大道', '市民大道', '基隆高架', '水源快速道路',
+        '大度路', '承德路四段', '承德路六段', '環河北路', '環河東路', '環河西路', '福和橋',
+        '辛亥路', '民權東路六段',
+        // 桃園・新竹・苗栗
+        '大興西路', '春日路', '文中路', '中園路', '高鐵北路', '中豐北路', '環西路二段', '台31線',
+        // 台中・彰化・雲林
+        '台灣大道', '向上路六段', '進化北路', '太原路二段', '環河路一段', '台74',
+        // 台南
+        '中華東路', '中華西路', '中華北路', '東豐路', '海安路', '市道182',
+        // 高雄・屏東
+        '中華二路', '民族一路', '九如一路', '大順二路', '河堤路', '同盟三路',
+        '中山四路', '沿海三路', '和平路一段', '澄觀路', '鳳仁路', '高楠公路',
+        '文前路', '本館路', '大埤路', '神農路', '水管路', '義大二路',
+        '大中二路', '翠華路', '博愛三路', '新莊一路', '新庄仔路', '高鐵路',
+        '為隨東路', '和山路', '學城路',
+        // 國道・快速公路
+        '五楊高架', '汐五高架', '台61', '台88'
+      ];
+
+      const st = {
+        veh: 'taxi',
+        sound: true,
+        gpsReady: false,
+        gpsSpeed: null,
+        gpsAcc: null,
+        pos: null,
+        lastGps: null,
+        lastGpsT: null,
+        watchId: null,
+        reports: [],
+        apiUrl: '',
+        liveSignal: null,
+        liveEvents: [],
+        roadName: null,
+        roadLimit: null,
+        isOnHighway: false,
+        offHwyCount: 0,
+        rememberedRoadName: null,
+        rememberedRoadLimit: null,
+        signals: [],
+        stopStart: null,
+        stopTarget: null,
+        greenUntil: 0,
+        lastRoadFetchPos: null,
+        lastSigFetchPos: null,
+        lastBeep: 0,
+        announcedCamKey: null,
+        announcedCamLevel: null,
+        announcedAdvanceKey: null,
+        announcedHotspotRoad: null,
+        autoLoggedCamKey: null,
+        lastOverSpeak: 0,
+        passLogs: [],
+        heading: null,
+        wakeLock: null,
+        audioUnlocked: false,
+        bgMode: false,
+        pipSize: 'sm',
+        miniScale: 1.0,
+        simMode: false,
+        simSpeed: 58,
+        simDist: 260,
+        simTl: 'green',
+        simLeg: 0,
+        autoPlay: false,
+        lang: 'zh-TW',
+        voiceRate: 1.1,
+        soundVol: 0.8,
+        overMode: 'both',
+        hudMirror: false,
+        hudScale: 1,
+        hudTheme: 'comfort',
+        tlPos: 'br',
+        showTlSec: true
+      };
+
+      const SIM_ROUTE = [
+        { lat: 25.0478, lng: 121.5170, hdg: 0, road: '台北火車站（忠孝西路一段）', lim: 50, hwy: false, baseSpd: 58 },
+        { lat: 25.0689, lng: 121.5220, hdg: 210, road: '國道一號（台北圓山交流道）', lim: 90, hwy: true, baseSpd: 96 },
+        { lat: 24.9182, lng: 121.1794, hdg: 215, road: '國道一號（楊梅－湖口段）', lim: 110, hwy: true, baseSpd: 122 },
+        { lat: 24.1631, lng: 120.6305, hdg: 195, road: '國道一號（台中中港段）', lim: 110, hwy: true, baseSpd: 114 },
+        { lat: 23.0012, lng: 120.2485, hdg: 185, road: '國道一號（台南永康段）', lim: 110, hwy: true, baseSpd: 118 },
+        { lat: 22.6396, lng: 120.3026, hdg: 180, road: '高雄火車站（建國二路）', lim: 50, hwy: false, baseSpd: 46 }
+      ];
+
+      const I18N = {
+        'zh-TW': {
+          setBtn: '設定', logBtn: '記車速', logsBtn: '紀錄', logTitle: '通過車速紀錄', clearLogs: '清空',
+          manualBtn: '使用說明', setTitle: '系統設定', waitGps: '等待 GPS', gpsOk: 'GPS 已定位',
+          gpsOff: 'GPS 受限', over: '超速', limit: '速限', secUnit: '秒',
+          lblLang: '語言', lblRate: '播報語速', lblVol: '警示音量', lblOverMode: '超速提醒聲音',
+          omModes: { both: '語音+提示', beep: '僅提示音', voice: '僅語音', silent: '僅畫面' },
+          testSound: '試音測試', voiceOn: '語音：開', voiceOff: '語音：關',
+          lblUi: '顯示與介面模式', lblTheme: '介面模式', lblSize: '車速錶大小',
+          sizes: ['小', '中', '大'], modes: { comfort: '日常', night: '夜間', sport: '競速' },
+          mirrorOn: '前擋鏡像：開', mirrorOff: '前擋鏡像：關',
+          tlBr: '紅綠燈：右下', tlBl: '紅綠燈：左下',
+          tlSecOn: '紅綠燈倒數：開', tlSecOff: '紅綠燈倒數：關',
+          lblVeh: '載具車種', lblRep: '路況回報與經常出沒點（標記目前位置）',
+          vehs: { taxi: '多元化', car: '小客車', scooter: '白牌機車', heavy_moto: '黃紅牌', truck: '大貨車', bike: '自行車' },
+          reps: { hotspot: '常出沒點', mobile: '流動測速', debris: '掉落物', accident: '事故', congestion: '塞車' },
+          lblApi: '外部交控 / TDX API（HTTPS）', saveApi: '儲存並連線', retryGps: '重新定位 GPS',
+          clearPriv: '清除本機位置紀錄', lblImport: '匯入 CSV', updCams: '更新測速資料庫', manTitle: '使用說明與圖解',
+          tlRed: '紅燈停等', tlRedCd: '紅燈倒數', tlYel: '黃燈變換', tlSoonGrn: '即將轉綠',
+          tlGrn: '綠燈通行', tlGo: '剛轉綠燈', tlMon: '號誌監測', tlGps: '號誌',
+          camCritTitle: (r, d) => `急減速！測速 ${d}m`,
+          camCritSub: (s, l, n) => `${s} → 限 ${l}（前10m）`,
+          camCritBadge: (d) => `距 ${d}m`,
+          camWarnTitle: (d) => `測速 ${d}m · 請減速`,
+          camWarnSub: (l, n, r) => `限 ${l} · 剩 ${r}m`,
+          camWarnBadge: '減速',
+          camSafeTitle: (d) => `測速 ${d}m · 安全`,
+          camSafeBadge: '通過',
+          testPhrase: '試音成功，前方 150 公尺測速照相，請於前 10 公尺減速至 60 公里',
+          speakOver: (l) => `注意，您已超速，速限 ${l} 公里`,
+          speakCrit: (d, l) => `緊急減速，前方 ${d} 公尺測速照相，速限 ${l} 公里`,
+          speakWarn: (d, l) => `前方 ${d} 公尺測速照相，請於前 10 公尺減速至 ${l} 公里`
+        },
+        'en-US': {
+          setBtn: 'Settings', logBtn: 'Log', logsBtn: 'Logs', logTitle: 'Passing Speed Logs', clearLogs: 'Clear',
+          manualBtn: 'Guide', setTitle: 'Settings', waitGps: 'Waiting GPS', gpsOk: 'GPS Active',
+          gpsOff: 'GPS Restricted', over: 'OVERSPEED', limit: 'LIMIT', secUnit: 's',
+          lblLang: 'Language', lblRate: 'Rate', lblVol: 'Volume', lblOverMode: 'Overspeed Sound',
+          omModes: { both: 'Voice+Beep', beep: 'Beep Only', voice: 'Voice Only', silent: 'Visual' },
+          testSound: 'Test Audio', voiceOn: 'Voice: ON', voiceOff: 'Voice: OFF',
+          lblUi: 'Display & Mode', lblTheme: 'Mode', lblSize: 'Gauge Size',
+          sizes: ['S', 'M', 'L'], modes: { comfort: 'Daily', night: 'Night', sport: 'Sport' },
+          mirrorOn: 'Mirror: ON', mirrorOff: 'Mirror: OFF',
+          tlBr: 'Signal: Bottom-R', tlBl: 'Signal: Bottom-L',
+          tlSecOn: 'Signal Timer: ON', tlSecOff: 'Signal Timer: OFF',
+          lblVeh: 'Vehicle Type', lblRep: 'Road Report & Hotspots',
+          vehs: { taxi: 'Rideshare', car: 'Car', scooter: 'Scooter', heavy_moto: 'Heavy Moto', truck: 'Truck', bike: 'Bicycle' },
+          reps: { hotspot: 'Hotspot', mobile: 'Mobile', debris: 'Debris', accident: 'Accident', congestion: 'Traffic' },
+          lblApi: 'Traffic / TDX API (HTTPS)', saveApi: 'Save & Connect', retryGps: 'Retry GPS',
+          clearPriv: 'Clear Local Data', lblImport: 'Import CSV', updCams: 'Update Cameras', manTitle: 'User Guide',
+          tlRed: 'Red Stop', tlRedCd: 'Red Wait', tlYel: 'Yellow', tlSoonGrn: 'Green Soon',
+          tlGrn: 'Green Go', tlGo: 'Just Green', tlMon: 'Signal', tlGps: 'Signal',
+          camCritTitle: (r, d) => `BRAKE! Cam ${d}m`,
+          camCritSub: (s, l, n) => `${s} -> Limit ${l}`,
+          camCritBadge: (d) => `${d}m`,
+          camWarnTitle: (d) => `Cam ${d}m · Slow`,
+          camWarnSub: (l, n, r) => `Limit ${l} · ${r}m`,
+          camWarnBadge: 'SLOW',
+          camSafeTitle: (d) => `Cam ${d}m · Safe`,
+          camSafeBadge: 'PASS',
+          testPhrase: 'Audio test ready. Speed camera in 150 meters, slow down to 60 before 10 meters.',
+          speakOver: (l) => `Overspeed warning, limit ${l}`,
+          speakCrit: (d, l) => `Brake now, speed camera in ${d} meters, limit ${l}`,
+          speakWarn: (d, l) => `Speed camera in ${d} meters, slow to ${l} before 10 meters`
+        },
+        'ja-JP': {
+          setBtn: '設定', logBtn: '記録', logsBtn: '履歴', logTitle: '通過速度履歴', clearLogs: '消去',
+          manualBtn: 'ガイド', setTitle: 'システム設定', waitGps: 'GPS待機中', gpsOk: 'GPS測位中',
+          gpsOff: 'GPS制限', over: '速度超過', limit: '制限', secUnit: '秒',
+          lblLang: '言語', lblRate: '話速', lblVol: '音量', lblOverMode: '超過アラーム',
+          omModes: { both: '音声+音', beep: '警告音', voice: '音声のみ', silent: '画面のみ' },
+          testSound: '音声テスト', voiceOn: '音声：ON', voiceOff: '音声：OFF',
+          lblUi: '画面モード・表示設定', lblTheme: 'モード', lblSize: 'サイズ',
+          sizes: ['小', '中', '大'], modes: { comfort: '日常', night: '夜間', sport: 'スポーツ' },
+          mirrorOn: 'ミラー：ON', mirrorOff: 'ミラー：OFF',
+          tlBr: '信号：右下', tlBl: '信号：左下',
+          tlSecOn: '信号タイマー：ON', tlSecOff: '信号タイマー：OFF',
+          lblVeh: '車両タイプ', lblRep: '交通状況・取締り拠点',
+          vehs: { taxi: 'タクシー', car: '乗用車', scooter: 'スクーター', heavy_moto: '大型二輪', truck: 'トラック', bike: '自転車' },
+          reps: { hotspot: 'よく出没', mobile: '移動式', debris: '落下物', accident: '事故', congestion: '渋滞' },
+          lblApi: '外部信号・TDX API (HTTPS)', saveApi: '保存して接続', retryGps: 'GPS再測位',
+          clearPriv: '履歴を削除', lblImport: 'CSV読込', updCams: 'オービス更新', manTitle: '操作ガイド',
+          tlRed: '赤信号停止', tlRedCd: '赤信号待ち', tlYel: '黄信号注意', tlSoonGrn: 'まもなく青',
+          tlGrn: '青信号通行', tlGo: '青に変化', tlMon: '信号監視', tlGps: '信号',
+          camCritTitle: (r, d) => `急減速！${d}m`,
+          camCritSub: (s, l, n) => `${s} → 制限 ${l}`,
+          camCritBadge: (d) => `${d}m`,
+          camWarnTitle: (d) => `オービス ${d}m`,
+          camWarnSub: (l, n, r) => `制限 ${l} · 残 ${r}m`,
+          camWarnBadge: '減速',
+          camSafeTitle: (d) => `オービス ${d}m · 安全`,
+          camSafeBadge: '通過',
+          testPhrase: '音声テスト完了。150メートル先にオービス、10メートル手前で60キロに減速してください。',
+          speakOver: (l) => `速度超過です。制限速度は${l}キロです`,
+          speakCrit: (d, l) => `急減速してください。${d}メートル先にオービス、制限${l}キロ`,
+          speakWarn: (d, l) => `${d}メートル先にオービス。10メートル手前で${l}キロに減速`
+        }
+      };
+
+      const THEMES = {
+        comfort: {
+          bg: 'radial-gradient(circle at 50% 20%, #152229 0%, #0a0d12 75%)',
+          cardBg: 'radial-gradient(circle at 50% 30%, #1c242f 0%, #10141c 100%)',
+          ring: 'border-emerald-400/40 shadow-[0_20px_60px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.08)]',
+          num: 'text-zinc-50',
+          arc: '#34d399',
+          track: 'rgba(52,211,153,0.14)',
+          tlScale: '1',
+          dim: '1'
+        },
+        night: {
+          bg: '#000000',
+          cardBg: 'radial-gradient(circle at 50% 35%, #110b0d 0%, #050507 100%)',
+          ring: 'border-rose-900/55 shadow-[0_18px_50px_rgba(0,0,0,0.9)]',
+          num: 'text-rose-200',
+          arc: '#e11d48',
+          track: 'rgba(225,29,72,0.14)',
+          tlScale: '0.95',
+          dim: '0.85'
+        },
+        sport: {
+          bg: 'radial-gradient(circle at 50% 20%, #0f1d36 0%, #05070c 75%)',
+          cardBg: 'radial-gradient(circle at 50% 30%, #162238 0%, #0b101b 100%)',
+          ring: 'border-sky-400/60 shadow-[0_20px_65px_rgba(14,165,233,0.18),inset_0_1px_0_rgba(255,255,255,0.1)]',
+          num: 'text-white italic',
+          arc: '#0ea5e9',
+          track: 'rgba(14,165,233,0.2)',
+          tlScale: '1',
+          dim: '1'
+        }
+      };
+
+      try {
+        const pl = JSON.parse(localStorage.getItem('tw_hud_pass_logs') || '[]');
+        if (Array.isArray(pl)) st.passLogs = pl;
+        const savedApi = localStorage.getItem('tw_hud_api');
+        if (savedApi && savedApi.startsWith('https://')) st.apiUrl = savedApi;
+        const syncedCams = JSON.parse(localStorage.getItem('tw_hud_cams_synced') || 'null');
+        if (Array.isArray(syncedCams) && syncedCams.length > 0) {
+          syncedCams.forEach((c) => { if (inTW(c.lat, c.lng)) CAMERAS.push(c); });
+        }
+        const savedHs = JSON.parse(localStorage.getItem('tw_hud_hotspots') || '[]');
+        if (Array.isArray(savedHs)) {
+          savedHs.forEach((h) => { if (inTW(h.lat, h.lng)) HOTSPOTS.push(h); });
+        }
+        const savedCams = JSON.parse(localStorage.getItem('tw_hud_cams') || '[]');
+        if (Array.isArray(savedCams)) {
+          savedCams.forEach((c) => {
+            if (inTW(c.lat, c.lng) && !CAMERAS.some((ex) => hav(ex.lat, ex.lng, c.lat, c.lng) < 30)) CAMERAS.push(c);
+          });
+        }
+      } catch (e) {}
+
+      function toast(msg, tone) {
+        const box = document.getElementById('toast-box');
+        if (!box) return;
+        const el = document.createElement('div');
+        const c = tone === 'err' ? 'bg-rose-600 text-white' : tone === 'warn' ? 'bg-amber-500 text-slate-950' : 'bg-emerald-600 text-white';
+        el.className = `px-3.5 py-2 rounded-xl text-xs font-bold text-center shadow-xl ${c}`;
+        el.textContent = msg;
+        box.appendChild(el);
+        setTimeout(() => el.remove(), 3200);
+      }
+
+      function hav(a1, o1, a2, o2) {
+        const R = 6371000, rad = (d) => (d * Math.PI) / 180;
+        const dA = rad(a2 - a1), dO = rad(o2 - o1);
+        const x = Math.sin(dA / 2) ** 2 + Math.cos(rad(a1)) * Math.cos(rad(a2)) * Math.sin(dO / 2) ** 2;
+        return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+      }
+
+      function calcBearing(a1, o1, a2, o2) {
+        const rad = (d) => (d * Math.PI) / 180;
+        const y = Math.sin(rad(o2 - o1)) * Math.cos(rad(a2));
+        const x = Math.cos(rad(a1)) * Math.sin(rad(a2)) - Math.sin(rad(a1)) * Math.cos(rad(a2)) * Math.cos(rad(o2 - o1));
+        return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+      }
+
+      function angleDiff(a, b) {
+        const d = Math.abs(a - b) % 360;
+        return d > 180 ? 360 - d : d;
+      }
+
+      function camMatchesHeading(cam, lat, lng, heading, speedKmh) {
+        if (heading === null || Number.isNaN(heading) || speedKmh === null || speedKmh < 8) return true;
+        const brgToCam = calcBearing(lat, lng, cam.lat, cam.lng);
+        if (angleDiff(heading, brgToCam) > 100) return false;
+        const dir = String(cam.dir || '');
+        if (!dir || dir.includes('雙向')) return true;
+        let targetBrg = null;
+        if (dir.includes('北上') || dir.includes('北向') || dir.includes('南往北')) targetBrg = 0;
+        else if (dir.includes('南下') || dir.includes('南向') || dir.includes('北往南')) targetBrg = 180;
+        else if (dir.includes('東向') || dir.includes('西往東')) targetBrg = 90;
+        else if (dir.includes('西向') || dir.includes('東往西')) targetBrg = 270;
+        if (targetBrg !== null && angleDiff(heading, targetBrg) > 115) return false;
+        return true;
+      }
+
+      async function fetchOverpass(query, timeoutMs) {
+        const mirrors = [
+          'https://overpass-api.de/api/interpreter',
+          'https://overpass.kumi.systems/api/interpreter'
+        ];
+        for (const base of mirrors) {
+          try {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), timeoutMs || 10000);
+            const res = await fetch(base + '?data=' + encodeURIComponent(query), { signal: ctrl.signal });
+            clearTimeout(t);
+            if (res.ok) return await res.json();
+          } catch (e) {}
+        }
+        return null;
+      }
+
+      let actx = null;
+      let bgAudioNode = null;
+      function startSilentKeepAlive() {
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) {
+            if (!actx) actx = new AC();
+            if (actx.state === 'suspended') actx.resume();
+            if (!bgAudioNode) {
+              const buf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
+              const src = actx.createBufferSource();
+              src.buffer = buf;
+              src.loop = true;
+              const g = actx.createGain();
+              g.gain.value = 0.0001;
+              src.connect(g);
+              g.connect(actx.destination);
+              src.start();
+              bgAudioNode = src;
+            }
+          }
+          if ('mediaSession' in navigator) {
+            navigator.mediaSession.metadata = new MediaMetadata({
+              title: '台灣行車 HUD 背景守護中',
+              artist: st.roadName || '即時測速與路況偵測'
+            });
+            navigator.mediaSession.playbackState = 'playing';
+          }
+        } catch (e) {}
+      }
+
+      function drawPiPCanvas(speed, limit, camText, over) {
+        const cvs = document.getElementById('pip-canvas');
+        if (!cvs) return;
+        const dims = st.pipSize === 'lg' ? [280, 140] : st.pipSize === 'md' ? [230, 115] : [180, 92];
+        if (cvs.width !== dims[0] || cvs.height !== dims[1]) { cvs.width = dims[0]; cvs.height = dims[1]; }
+        const ctx = cvs.getContext('2d');
+        if (!ctx) return;
+        const w = cvs.width, h = cvs.height;
+        ctx.fillStyle = over ? '#2b090d' : '#0b0d10';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = over ? '#ef4444' : '#2a303c';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(2, 2, w - 4, h - 4);
+
+        ctx.fillStyle = over ? '#fca5a5' : '#ffffff';
+        ctx.font = `800 ${Math.round(h * 0.48)}px Inter, sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(speed !== null ? String(speed) : '--', 14, h * 0.42);
+
+        ctx.fillStyle = '#9ca3af';
+        ctx.font = `600 ${Math.round(h * 0.14)}px Inter, sans-serif`;
+        ctx.fillText(camText || 'KM/H · 背景守護', 14, h * 0.80);
+
+        const r = Math.round(h * 0.24);
+        const cx = w - r - 14, cy = h * 0.42;
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff'; ctx.fill();
+        ctx.lineWidth = 4; ctx.strokeStyle = '#dc2626'; ctx.stroke();
+        ctx.fillStyle = '#09090b';
+        ctx.font = `900 ${Math.round(r * 0.9)}px Inter, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText(limit !== null ? String(limit) : '--', cx, cy + 1);
+      }
+
+      async function toggleBackgroundMode() {
+        st.bgMode = !st.bgMode;
+        unlockAudio();
+        const btnTop = document.getElementById('btn-bg-pip');
+        const btnSet = document.getElementById('btn-bg-mode');
+        const mini = document.getElementById('mini-hud');
+        if (btnTop) {
+          btnTop.className = st.bgMode
+            ? 'min-h-[42px] px-2.5 py-2 rounded-xl bg-sky-500 text-slate-950 text-xs font-black cursor-pointer'
+            : 'min-h-[42px] px-2.5 py-2 rounded-xl bg-[#1a1e26] active:bg-[#2a303d] border border-[#2c323f] text-sky-300 text-xs font-bold cursor-pointer';
+          btnTop.textContent = st.bgMode ? '背景中' : '背景';
+        }
+        if (btnSet) {
+          btnSet.textContent = st.bgMode ? '背景模式：開' : '背景模式：關';
+          btnSet.className = st.bgMode
+            ? 'py-2 px-2 rounded-lg bg-zinc-200 text-zinc-900 font-bold'
+            : 'py-2 px-2 rounded-lg bg-[#222732] border border-[#2f3644] text-zinc-200 font-semibold';
+        }
+        if (st.bgMode) {
+          startSilentKeepAlive();
+          drawPiPCanvas(null, null, '背景守護', false);
+          renderHUD();
+          let pipOk = false;
+          try {
+            const cvs = document.getElementById('pip-canvas');
+            const vid = document.getElementById('pip-video');
+            if (cvs && vid && cvs.captureStream) {
+              if (!vid.srcObject) vid.srcObject = cvs.captureStream(5);
+              await vid.play();
+              if (document.pictureInPictureEnabled && !document.pictureInPictureElement) {
+                await vid.requestPictureInPicture();
+                pipOk = true;
+              } else if (typeof vid.webkitSetPresentationMode === 'function') {
+                vid.webkitSetPresentationMode('picture-in-picture');
+                pipOk = true;
+              }
+            }
+          } catch (e) {}
+          if (!pipOk && mini) mini.classList.remove('hidden');
+          toast(pipOk ? '已開啟畫中畫浮動小車速錶與背景播報' : '已開啟小車速浮窗與背景音訊保活', 'ok');
+        } else {
+          if (mini) mini.classList.add('hidden');
+          try {
+            if (document.pictureInPictureElement) await document.exitPictureInPicture();
+          } catch (e) {}
+        }
+      }
+
+      async function requestWakeLock() {
+        try {
+          if ('wakeLock' in navigator && !st.wakeLock) {
+            st.wakeLock = await navigator.wakeLock.request('screen');
+            st.wakeLock.addEventListener('release', () => { st.wakeLock = null; });
+          }
+        } catch (e) {}
+      }
+      setInterval(() => {
+        if (document.visibilityState === 'visible' && !st.wakeLock) requestWakeLock();
+      }, 25000);
+
+      function unlockAudio() {
+        if (st.audioUnlocked) return;
+        st.audioUnlocked = true;
+        startSilentKeepAlive();
+        requestWakeLock();
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) {
+            if (!actx) actx = new AC();
+            if (actx.state === 'suspended') actx.resume();
+          }
+          if ('speechSynthesis' in window) {
+            const u = new SpeechSynthesisUtterance('');
+            u.volume = 0;
+            window.speechSynthesis.speak(u);
+          }
+        } catch (e) {}
+      }
+
+      function beep(freq) {
+        if (!st.sound) return;
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          if (!actx) actx = new AC();
+          if (actx.state === 'suspended') actx.resume();
+          const now = actx.currentTime;
+          [0, 0.16].forEach((off) => {
+            const o = actx.createOscillator(), g = actx.createGain();
+            o.frequency.setValueAtTime(freq, now + off);
+            g.gain.setValueAtTime(0.16 * (st.soundVol || 0.8), now + off);
+            g.gain.exponentialRampToValueAtTime(0.001, now + off + 0.12);
+            o.connect(g); g.connect(actx.destination);
+            o.start(now + off); o.stop(now + off + 0.13);
+          });
+        } catch (e) {}
+      }
+
+      function speak(txt) {
+        if (!st.sound) return;
+        try {
+          if (!('speechSynthesis' in window)) return;
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(txt);
+          u.lang = st.lang || 'zh-TW'; u.rate = st.voiceRate || 1.1; u.volume = st.soundVol || 0.8;
+          window.speechSynthesis.speak(u);
+        } catch (e) {}
+      }
+
+      function addPassLog(label, spd, lim, mode) {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const ss = String(now.getSeconds()).padStart(2, '0');
+        const safe = (lim === null || spd === null) ? null : spd <= lim;
+        st.passLogs.unshift({
+          time: `${hh}:${mm}:${ss}`,
+          label: label || '一般路段',
+          spd: spd !== null ? Math.round(spd) : null,
+          lim: lim !== null ? lim : null,
+          safe,
+          mode: mode || 'auto'
+        });
+        st.passLogs = st.passLogs.slice(0, 30);
+        try { localStorage.setItem('tw_hud_pass_logs', JSON.stringify(st.passLogs)); } catch (e) {}
+      }
+
+      function renderPassLogs() {
+        const box = document.getElementById('log-list');
+        if (!box) return;
+        box.innerHTML = '';
+        if (!st.passLogs || st.passLogs.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'text-zinc-500 text-center py-6';
+          empty.textContent = '尚無通過紀錄（通過測速點 25m 內自動記錄，或點擊上方「記車速」手動記錄）';
+          box.appendChild(empty);
+          return;
+        }
+        st.passLogs.forEach((item) => {
+          const row = document.createElement('div');
+          row.className = 'oem-group p-3 flex items-center justify-between gap-2';
+          const left = document.createElement('div');
+          left.className = 'min-w-0';
+          const title = document.createElement('div');
+          title.className = 'font-semibold text-zinc-100 truncate';
+          title.textContent = item.label;
+          const meta = document.createElement('div');
+          meta.className = 'text-[11px] text-zinc-400 mt-0.5';
+          meta.textContent = `${item.time} · ${item.mode === 'manual' ? '手動紀錄' : '通過測速點'}`;
+          left.appendChild(title);
+          left.appendChild(meta);
+
+          const right = document.createElement('div');
+          right.className = 'text-right shrink-0';
+          const spdTxt = document.createElement('div');
+          spdTxt.className = 'font-bold text-sm tabular-nums ' + (item.safe === false ? 'text-rose-400' : item.safe === true ? 'text-emerald-400' : 'text-zinc-200');
+          spdTxt.textContent = `${item.spd !== null ? item.spd : '--'} / ${item.lim !== null ? item.lim : '--'}`;
+          const badge = document.createElement('div');
+          badge.className = 'text-[10px] font-semibold ' + (item.safe === false ? 'text-rose-400' : item.safe === true ? 'text-emerald-400' : 'text-zinc-400');
+          badge.textContent = item.safe === false ? '超速' : item.safe === true ? '未超速安全' : '無速限資料';
+          right.appendChild(spdTxt);
+          right.appendChild(badge);
+
+          row.appendChild(left);
+          row.appendChild(right);
+          box.appendChild(row);
+        });
+      }
+
+      async function loadOverpassCameras() {
+        document.getElementById('cam-count-tag').textContent = `已載入 ${CAMERAS.length} 支`;
+        document.getElementById('radar-sub').textContent = `全台 ${CAMERAS.length} 支監測中`;
+        try {
+          const q = '[out:json][timeout:18];node["highway"="speed_camera"](21.8,119.2,25.4,122.1);out;';
+          const data = await fetchOverpass(q, 14000);
+          if (data && Array.isArray(data.elements)) {
+            data.elements.forEach((el) => {
+              if (typeof el.lat !== 'number' || typeof el.lon !== 'number' || !inTW(el.lat, el.lon)) return;
+              if (CAMERAS.some((ex) => hav(ex.lat, ex.lng, el.lat, el.lon) < 45)) return;
+              const tags = el.tags || {};
+              const lim = tags.maxspeed ? parseInt(String(tags.maxspeed), 10) : null;
+              CAMERAS.push({ name: tags.name || tags.ref || 'OSM 台灣測速照相', limit: !Number.isNaN(lim) && lim > 0 ? lim : null, lat: el.lat, lng: el.lon, dir: '', type: 'fixed' });
+            });
+            document.getElementById('cam-count-tag').textContent = `已載入 ${CAMERAS.length} 支`;
+            document.getElementById('radar-sub').textContent = `全台 ${CAMERAS.length} 支監測中`;
+          }
+        } catch (e) {}
+      }
+
+      async function fetchCurrentRoadInfo(lat, lng) {
+        if (st.lastRoadFetchPos && hav(st.lastRoadFetchPos[0], st.lastRoadFetchPos[1], lat, lng) < 100) return;
+        st.lastRoadFetchPos = [lat, lng];
+        try {
+          const q = `[out:json][timeout:8];way["highway"](around:55,${lat},${lng});out tags 10;`;
+          const data = await fetchOverpass(q, 8000);
+          if (data && Array.isArray(data.elements) && data.elements.length > 0) {
+            const rankMap = { motorway: 10, motorway_link: 9, trunk: 8, trunk_link: 7, primary: 6, secondary: 5, tertiary: 4, unclassified: 2, residential: 1, service: 0 };
+            const curSpd = st.gpsSpeed || 0;
+            const scoreWay = (w) => {
+              const t = w.tags || {};
+              const hw = String(t.highway || '');
+              let sc = (rankMap[hw] || 1) * 10;
+              if (st.isOnHighway) {
+                if (hw === 'motorway' || hw === 'trunk') sc += 120;
+                else if (hw === 'motorway_link' || hw === 'trunk_link') sc += 80;
+                else sc -= 60;
+              }
+              if (t.maxspeed) sc += 8;
+              if (t.name || t.ref) sc += 4;
+              return sc;
+            };
+            const sorted = [...data.elements].sort((a, b) => scoreWay(b) - scoreWay(a));
+            const best = sorted[0];
+            if (best && best.tags) {
+              const bestHw = String(best.tags.highway || '');
+              const bestName = best.tags.name || best.tags.ref || '一般道路';
+              const looksHwy = /motorway|trunk/.test(bestHw) || /國道|高速|快速|台61|台62|台64|台65|台66|台68|台72|台74|台76|台78|台82|台84|台86|台88/.test(bestName);
+              if (st.isOnHighway && !looksHwy) {
+                st.offHwyCount++;
+                if (curSpd >= 50 && st.offHwyCount < 2) return; // Ignore single overpass surface-road blip
+              }
+              st.offHwyCount = 0;
+              st.isOnHighway = looksHwy;
+              st.roadName = bestName;
+              const ms = best.tags.maxspeed ? parseInt(String(best.tags.maxspeed), 10) : null;
+              st.roadLimit = ms && !Number.isNaN(ms) && ms > 0 ? ms : null;
+              renderHUD();
+            }
+          }
+        } catch (e) {}
+      }
+
+      async function fetchNearbySignals(lat, lng) {
+        if (st.lastSigFetchPos && hav(st.lastSigFetchPos[0], st.lastSigFetchPos[1], lat, lng) < 1200) return;
+        st.lastSigFetchPos = [lat, lng];
+        try {
+          const q = `[out:json][timeout:10];node["highway"="traffic_signals"](around:2500,${lat},${lng});out;`;
+          const data = await fetchOverpass(q, 9000);
+          if (data && Array.isArray(data.elements)) {
+            st.signals = data.elements.map((el) => ({
+              id: el.id,
+              lat: el.lat,
+              lng: el.lon,
+              name: (el.tags && el.tags.name) || '前方號誌路口'
+            }));
+            renderHUD();
+          }
+        } catch (e) {}
+      }
+
+      function processGPSSignalLogic(lat, lng, speedKmh) {
+        fetchCurrentRoadInfo(lat, lng);
+        fetchNearbySignals(lat, lng);
+
+        let nearSig = null, minS = Infinity;
+        st.signals.forEach((sg) => {
+          const d = hav(lat, lng, sg.lat, sg.lng);
+          if (d < minS) { minS = d; nearSig = sg; }
+        });
+
+        if (st.stopStart && speedKmh !== null && speedKmh > 12) {
+          const waitSec = Math.round((Date.now() - st.stopStart) / 1000);
+          if (waitSec >= 5 && waitSec <= 180 && st.stopTarget) {
+            try {
+              const hist = JSON.parse(localStorage.getItem('tw_sig_hist') || '{}');
+              hist[st.stopTarget.id] = { redSec: waitSec, updatedAt: Date.now() };
+              localStorage.setItem('tw_sig_hist', JSON.stringify(hist));
+              toast(`轉綠燈起步！已記錄停等 ${waitSec} 秒`, 'ok');
+            } catch (e) {}
+            if (st.apiUrl && st.apiUrl.startsWith('https://')) {
+              const h = ((Number(st.heading) || 0) % 360 + 360) % 360;
+              const dirBucket = (h >= 315 || h < 45) ? 'N' : h < 135 ? 'E' : h < 225 ? 'S' : 'W';
+              fetch(`${st.apiUrl.replace(/\/$/, '')}/signal-report`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sigId: st.stopTarget.id, dirBucket, waitSec, greenTs: Date.now(), lat, lng })
+              }).catch(() => {});
+            }
+          }
+          st.greenUntil = Date.now() + 4500;
+          st.stopStart = null;
+          st.stopTarget = null;
+        }
+
+        if (nearSig && minS <= 65 && speedKmh !== null && speedKmh < 4) {
+          if (!st.stopStart) {
+            st.stopStart = Date.now();
+            st.stopTarget = nearSig;
+          }
+        }
+      }
+
+      async function pollLiveApi() {
+        const tag = document.getElementById('api-status');
+        if (!st.apiUrl) {
+          if (tag) { tag.textContent = '未設定'; tag.className = 'text-[11px] font-bold text-slate-400'; }
+          return;
+        }
+        if (!st.pos) {
+          if (tag) { tag.textContent = '等待 GPS 座標'; tag.className = 'text-[11px] font-bold text-amber-300'; }
+          return;
+        }
+        try {
+          let nearSigId = '';
+          if (st.signals && st.signals.length > 0) {
+            let minS = Infinity;
+            st.signals.forEach((sg) => {
+              const dist = hav(st.pos[0], st.pos[1], sg.lat, sg.lng);
+              if (dist < minS && dist <= 800) { minS = dist; nearSigId = sg.id; }
+            });
+          }
+          const base = st.apiUrl.replace(/\/$/, '');
+          const qs = `lat=${st.pos[0]}&lng=${st.pos[1]}&hdg=${Math.round(st.heading || 0)}${nearSigId ? `&sigId=${nearSigId}` : ''}`;
+          const res = await fetch(`${base}?${qs}`);
+          if (!res.ok) {
+            if (tag) { tag.textContent = `HTTP ${res.status}`; tag.className = 'text-[11px] font-bold text-rose-400'; }
+            return;
+          }
+          const d = await res.json();
+          let updated = false;
+          if (d && typeof d.countdownSec === 'number') {
+            st.liveSignal = d;
+            updated = true;
+          }
+          if (d && Array.isArray(d.events)) {
+            st.liveEvents = d.events;
+            updated = true;
+          }
+          if (updated || (d && d.ok)) {
+            if (tag) { tag.textContent = `已連線 (${(d.events || []).length} 事件)`; tag.className = 'text-[11px] font-bold text-emerald-400'; }
+            renderHUD();
+          } else {
+            if (tag) { tag.textContent = '格式未含路況或倒數'; tag.className = 'text-[11px] font-bold text-amber-300'; }
+          }
+        } catch (e) {
+          if (tag) { tag.textContent = '連線失敗'; tag.className = 'text-[11px] font-bold text-rose-400'; }
+        }
+      }
+
+      function startRealGPS() {
+        if (!navigator.geolocation) {
+          document.getElementById('speed-src').textContent = '裝置不支援 GPS';
+          return;
+        }
+        if (st.watchId !== null) navigator.geolocation.clearWatch(st.watchId);
+        document.getElementById('speed-src').textContent = '衛星定位連線中...';
+        st.watchId = navigator.geolocation.watchPosition(
+          (p) => {
+            const { latitude, longitude, speed, accuracy, heading } = p.coords;
+            if (!inTW(latitude, longitude)) {
+              st.gpsReady = false;
+              document.getElementById('speed-src').textContent = '僅限台灣境內使用';
+              return;
+            }
+            const acc = Math.round(accuracy || 0);
+            st.gpsAcc = acc;
+            st.gpsReady = true;
+            const now = Date.now();
+            if (typeof speed === 'number' && !Number.isNaN(speed) && speed >= 0) {
+              st.gpsSpeed = speed * 3.6;
+            } else if (acc <= 65 && st.lastGps && st.lastGpsT) {
+              const dt = (now - st.lastGpsT) / 1000;
+              const moved = hav(st.lastGps[0], st.lastGps[1], latitude, longitude);
+              const calcKmh = dt > 0.4 ? (moved / dt) * 3.6 : 0;
+              if (calcKmh <= 220) st.gpsSpeed = moved < 1.8 ? 0 : calcKmh;
+            } else if (st.gpsSpeed === null) {
+              st.gpsSpeed = 0;
+            }
+            if (typeof heading === 'number' && !Number.isNaN(heading) && st.gpsSpeed > 5) {
+              st.heading = heading;
+            } else if (acc <= 65 && st.lastGps && hav(st.lastGps[0], st.lastGps[1], latitude, longitude) > 8) {
+              st.heading = calcBearing(st.lastGps[0], st.lastGps[1], latitude, longitude);
+            }
+            st.lastGps = [latitude, longitude];
+            st.lastGpsT = now;
+            st.pos = [latitude, longitude];
+            processGPSSignalLogic(latitude, longitude, st.gpsSpeed);
+            renderHUD();
+          },
+          (err) => {
+            st.gpsReady = false;
+            st.gpsSpeed = null;
+            const dot = document.getElementById('gps-dot');
+            if (dot) dot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';
+            if (err && err.code === 1) {
+              document.getElementById('speed-src').textContent = '定位權限未開啟';
+              document.getElementById('road-title').textContent = '請至手機設定開啟瀏覽器位置權限';
+              document.getElementById('road-sub').textContent = 'iOS：設定 → 隱私權與安全性 → 定位服務 → Safari';
+            } else if (err && err.code === 3) {
+              document.getElementById('speed-src').textContent = '衛星定位逾時，重試中...';
+              document.getElementById('road-title').textContent = '室內訊號較弱，建議移至窗邊或室外';
+              setTimeout(() => { if (!st.gpsReady) startRealGPS(); }, 2500);
+            } else {
+              document.getElementById('speed-src').textContent = '收不到 GPS 訊號';
+              document.getElementById('road-title').textContent = '請確認手機定位已開啟並移至室外';
+            }
+            renderHUD();
+          },
+          { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 }
+        );
+      }
+
+      function renderHUD() {
+        const now = Math.floor(Date.now() / 1000);
+        const vp = VEH[st.veh];
+        if (st.simMode) {
+          const wp = SIM_ROUTE[st.simLeg] || SIM_ROUTE[0];
+          st.gpsReady = true; st.gpsSpeed = st.simSpeed; st.gpsAcc = 5;
+          st.pos = [wp.lat, wp.lng]; st.heading = wp.hdg;
+          st.roadName = wp.road; st.roadLimit = wp.lim;
+          st.liveSignal = wp.hwy ? null : (
+            st.simTl === 'red' ? { phase: 'red', countdownSec: 22 } :
+            st.simTl === 'yellow' ? { phase: 'yellow', countdownSec: 2 } :
+            { phase: 'green', countdownSec: 38 }
+          );
+        }
+
+        let nearCam = null, minD = Infinity;
+        if (st.simMode) {
+          const wpCam = SIM_ROUTE[st.simLeg] || SIM_ROUTE[0];
+          minD = st.simDist;
+          nearCam = { name: `${wpCam.road} 測速點`, limit: wpCam.lim, lat: wpCam.lat, lng: wpCam.lng, dir: '南下', type: 'fixed' };
+        } else if (st.gpsReady && st.pos) {
+          const allCams = [...CAMERAS, ...st.reports.filter((r) => r.kind === 'mobile')];
+          const onHwyNow = st.isOnHighway || /國道|高速|快速|Freeway|Expressway|台61|台62|台64|台65|台66|台68|台72|台74|台76|台78|台82|台84|台86|台88/i.test(String(st.roadName || ''));
+          const allWithHotspots = [...allCams, ...HOTSPOTS];
+          allWithHotspots.forEach((c) => {
+            if (onHwyNow && c.limit && c.limit <= 60 && !/國道|高速|快速|台6[1-8]|台7[2-8]|台8[2-8]/.test(String(c.name || ''))) return;
+            if (!camMatchesHeading(c, st.pos[0], st.pos[1], st.heading, st.gpsSpeed)) return;
+            const d = hav(st.pos[0], st.pos[1], c.lat, c.lng);
+            if (d < minD) { minD = d; nearCam = c; }
+          });
+        }
+
+        if (st.roadName && st.rememberedRoadName && st.roadName !== st.rememberedRoadName) {
+          st.rememberedRoadName = null;
+          st.rememberedRoadLimit = null;
+        }
+        if (nearCam && minD < 850 && nearCam.limit && st.roadName) {
+          st.rememberedRoadName = st.roadName;
+          st.rememberedRoadLimit = nearCam.limit;
+        }
+        const rawLim = (nearCam && minD < 850 && nearCam.limit)
+          ? nearCam.limit
+          : (st.roadLimit || (st.roadName === st.rememberedRoadName ? st.rememberedRoadLimit : null));
+
+        const limit = rawLim ? Math.min(vp.cap, rawLim) : null;
+        const speed = (st.gpsReady && st.gpsSpeed !== null) ? Math.round(st.gpsSpeed) : null;
+        const over = limit !== null && speed !== null && speed > limit;
+
+        document.getElementById('hud-limit').textContent = limit !== null ? limit : '--';
+        document.getElementById('hud-speed').textContent = speed !== null ? speed : '--';
+        const miniSpd = document.getElementById('mini-spd');
+        const miniLim = document.getElementById('mini-lim');
+        const miniCam = document.getElementById('mini-cam');
+        if (miniSpd) miniSpd.textContent = speed !== null ? speed : '--';
+        if (miniLim) miniLim.textContent = limit !== null ? limit : '--';
+        const pipCamTxt = (nearCam && minD <= 320) ? `測速 ${Math.round(minD)}m` : (st.roadName || 'KM/H');
+        if (miniCam) miniCam.textContent = pipCamTxt;
+        if (st.bgMode) drawPiPCanvas(speed, limit, pipCamTxt, over);
+        const bds = document.getElementById('bg-dim-spd'); if (bds) bds.textContent = speed !== null ? `${speed} km/h` : '--';
+        if (st.bgMode && 'mediaSession' in navigator && navigator.mediaSession.metadata) {
+          navigator.mediaSession.metadata.title = `${speed !== null ? speed : '--'} km/h · 限 ${limit !== null ? limit : '--'}`;
+        }
+        document.getElementById('over-pill').classList.toggle('hidden', !over);
+        document.getElementById('speed-card').style.borderColor = over ? '#ef4444' : '';
+
+        const arc = document.getElementById('gauge-arc');
+        if (arc) {
+          const maxArc = 448;
+          const pct = speed !== null ? Math.min(1, Math.max(0, speed / 140)) : 0;
+          arc.setAttribute('stroke-dashoffset', String(Math.round(maxArc * (1 - pct))));
+          const thObj = THEMES[st.hudTheme] || THEMES.comfort;
+          const nearLim = limit !== null && speed !== null && speed >= limit - 5 && !over;
+          arc.setAttribute('stroke', over ? '#ef4444' : nearLim ? '#f59e0b' : (thObj.arc || '#34d399'));
+        }
+        const chip = document.getElementById('hud-road-chip');
+        if (chip) {
+          const rLabel = st.roadName || (st.gpsReady ? '一般道路' : '等待定位');
+          chip.textContent = `${vp.pill} · ${rLabel}`;
+        }
+
+        if (st.gpsReady && st.pos) {
+          const tHud = I18N[st.lang] || I18N['zh-TW'];
+          document.getElementById('speed-src').textContent = tHud.gpsOk;
+          const dot = document.getElementById('gps-dot'); if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-400 shrink-0';
+          document.getElementById('road-title').textContent = st.roadName || `${st.pos[0].toFixed(4)}°N, ${st.pos[1].toFixed(4)}°E`;
+          document.getElementById('road-sub').textContent = st.roadLimit
+            ? `圖資標註速限 ${st.roadLimit} km/h`
+            : (nearCam && minD < 850 && nearCam.limit ? `測速點速限 ${nearCam.limit} km/h` : '目前路段圖資未標註速限');
+          document.getElementById('gps-acc').textContent = st.gpsAcc ? `誤差 ±${st.gpsAcc}m` : '';
+        }
+
+        const banner = document.getElementById('cam-alert-banner');
+        const bodyEl = document.getElementById('app-body');
+        let camAlertLevel = 'none';
+
+        if (st.gpsReady && st.pos && nearCam && minD < 1000) {
+          const effCamLimit = nearCam.limit ? Math.min(vp.cap, nearCam.limit) : (limit || vp.cap);
+          const curKmh = st.gpsSpeed !== null ? st.gpsSpeed : 0;
+          const vMs = curKmh / 3.6;
+          const vLimMs = effCamLimit / 3.6;
+          const distTo10m = minD - 10;
+          const needDecelDist = curKmh > effCamLimit
+            ? (vMs * vp.react) + ((vMs * vMs - vLimMs * vLimMs) / (2 * vp.decel))
+            : 0;
+          const warnTriggerDist = Math.max(needDecelDist + 15, 45);
+
+          if (curKmh > effCamLimit && distTo10m < needDecelDist && minD >= 8) {
+            camAlertLevel = 'critical';
+            const tC = I18N[st.lang] || I18N['zh-TW'];
+            banner.className = 'w-full rounded-2xl px-4 py-3 border-2 border-yellow-300 bg-red-600/95 text-white flex items-center justify-between gap-3 shrink-0 urgent-banner z-20';
+            document.getElementById('cam-alert-icon').textContent = '!';
+            document.getElementById('cam-alert-title').textContent = tC.camCritTitle(Math.max(0, Math.round(distTo10m)), Math.round(minD));
+            document.getElementById('cam-alert-sub').textContent = tC.camCritSub(Math.round(curKmh), effCamLimit, Math.round(needDecelDist));
+            document.getElementById('cam-alert-badge').className = 'px-2.5 py-1 rounded-lg text-xs font-black bg-yellow-300 text-red-950';
+            document.getElementById('cam-alert-badge').textContent = tC.camCritBadge(Math.round(minD));
+          } else if (curKmh > effCamLimit && distTo10m <= warnTriggerDist) {
+            camAlertLevel = 'warn';
+            const tC = I18N[st.lang] || I18N['zh-TW'];
+            banner.className = 'w-full rounded-2xl px-4 py-3 border-2 border-white bg-amber-500 text-slate-950 flex items-center justify-between gap-3 shrink-0 shadow-xl z-20';
+            document.getElementById('cam-alert-icon').textContent = '!';
+            document.getElementById('cam-alert-title').textContent = tC.camWarnTitle(Math.round(minD));
+            document.getElementById('cam-alert-sub').textContent = tC.camWarnSub(effCamLimit, Math.round(needDecelDist), Math.round(distTo10m));
+            document.getElementById('cam-alert-badge').className = 'px-2.5 py-1 rounded-lg text-xs font-black bg-slate-950 text-amber-300';
+            document.getElementById('cam-alert-badge').textContent = tC.camWarnBadge;
+          } else if (nearCam.type === 'hotspot' && minD <= 1000) {
+            camAlertLevel = 'hotspot';
+            const overSpd = curKmh > effCamLimit;
+            banner.className = `w-full rounded-2xl px-4 py-2.5 border ${overSpd ? 'border-amber-400 bg-amber-950/90 text-amber-100' : 'border-purple-400/75 bg-purple-950/90 text-purple-100'} flex items-center justify-between gap-3 shrink-0 z-20`;
+            document.getElementById('cam-alert-icon').textContent = '●';
+            document.getElementById('cam-alert-title').textContent = `經常出沒點 ${Math.round(minD)}m`;
+            document.getElementById('cam-alert-sub').textContent = `限 ${effCamLimit} km/h`;
+            document.getElementById('cam-alert-badge').className = `px-2.5 py-1 rounded-lg text-xs font-black ${overSpd ? 'bg-amber-400 text-slate-950' : 'bg-purple-400 text-slate-950'}`;
+            document.getElementById('cam-alert-badge').textContent = overSpd ? '偏快' : '熱點';
+          } else if (minD <= 1000) {
+            // 1km 內先提醒一次前方有測速，進入煞車距離前僅依速度做燈號警示（綠=安全 / 橘=偏快 / 紅=超速）
+            camAlertLevel = 'advance';
+            const overSpd = curKmh > effCamLimit;
+            const nearLim = !overSpd && curKmh >= effCamLimit - 5;
+            const sigStyle = overSpd
+              ? 'border-rose-500/80 bg-rose-950/85 text-rose-100'
+              : nearLim
+                ? 'border-amber-400/70 bg-amber-950/80 text-amber-100'
+                : 'border-emerald-400/70 bg-emerald-950/85 text-emerald-100';
+            const badgeStyle = overSpd ? 'bg-rose-500 text-white' : nearLim ? 'bg-amber-400 text-slate-950' : 'bg-emerald-400 text-slate-950';
+            banner.className = `w-full rounded-2xl px-4 py-2.5 border ${sigStyle} flex items-center justify-between gap-3 shrink-0 z-20`;
+            document.getElementById('cam-alert-icon').textContent = '●';
+            document.getElementById('cam-alert-title').textContent = `前方測速 ${Math.round(minD)}m`;
+            document.getElementById('cam-alert-sub').textContent = `速限 ${effCamLimit} km/h`;
+            document.getElementById('cam-alert-badge').className = `px-2.5 py-1 rounded-lg text-xs font-black ${badgeStyle}`;
+            document.getElementById('cam-alert-badge').textContent = overSpd ? '偏快' : nearLim ? '注意' : '安全';
+          } else if (matchedHsRoad) {
+            banner.className = 'w-full rounded-2xl px-4 py-2.5 border border-purple-400/75 bg-purple-950/90 text-purple-100 flex items-center justify-between gap-3 shrink-0 z-20';
+            document.getElementById('cam-alert-icon').textContent = '●';
+            document.getElementById('cam-alert-title').textContent = `${matchedHsRoad} · 經常出沒路段`;
+            document.getElementById('cam-alert-sub').textContent = '警局公告移動測速重點路段';
+            document.getElementById('cam-alert-badge').className = 'px-2.5 py-1 rounded-lg text-xs font-black bg-purple-400 text-slate-950';
+            document.getElementById('cam-alert-badge').textContent = '熱點';
+            if (st.announcedHotspotRoad !== matchedHsRoad) {
+              beep(700);
+              speak(`注意，${matchedHsRoad}為移動測速經常出沒路段`);
+              st.announcedHotspotRoad = matchedHsRoad;
+            }
+          } else {
+            banner.className = 'hidden';
+          }
+
+          document.getElementById('radar-dist').textContent = `${Math.round(minD)} m`;
+          document.getElementById('radar-title').textContent = nearCam.name;
+          document.getElementById('radar-sub').textContent = nearCam.limit
+            ? `速限 ${nearCam.limit}｜10m安全線 ${Math.max(0, Math.round(distTo10m))}m`
+            : '速限未標示';
+        } else {
+          const activeHz = (st.liveEvents && st.liveEvents[0]) || null;
+          const rnStr = String(st.roadName || '');
+          const matchedHsRoad = HOTSPOT_ROADS.find((r) => rnStr.includes(r));
+          if (activeHz && activeHz.dist <= 3000) {
+            const hzLabel = activeHz.kind === 'debris' ? '前方散落物' : activeHz.kind === 'accident' ? '前方事故' : '前方塞車';
+            banner.className = 'w-full rounded-2xl px-4 py-2.5 border-2 border-amber-300 bg-orange-600/95 text-white flex items-center justify-between gap-3 shrink-0 shadow-xl z-20';
+            document.getElementById('cam-alert-icon').textContent = '!';
+            document.getElementById('cam-alert-title').textContent = `${hzLabel} ${Math.round(activeHz.dist)}m`;
+            document.getElementById('cam-alert-sub').textContent = activeHz.title || 'TDX 即時路況';
+            document.getElementById('cam-alert-badge').className = 'px-2.5 py-1 rounded-lg text-xs font-black bg-amber-300 text-slate-950';
+            document.getElementById('cam-alert-badge').textContent = '注意';
+          } else {
+            banner.className = 'hidden';
+          }
+          if (st.gpsReady && st.pos) {
+            document.getElementById('radar-dist').textContent = '--';
+            document.getElementById('radar-title').textContent = '1 公里內無測速點';
+            document.getElementById('radar-sub').textContent = `全台 ${CAMERAS.length} 支監測中`;
+          }
+        }
+
+        bodyEl.classList.toggle('overspeed-glow', over || camAlertLevel === 'critical');
+        bodyEl.classList.toggle('cam-warn-glow', !over && camAlertLevel === 'warn');
+
+        const tSpeak = I18N[st.lang] || I18N['zh-TW'];
+        const camKey = nearCam ? `${nearCam.name}_${nearCam.lat.toFixed(4)}` : null;
+        if (nearCam && minD <= 25 && speed !== null && st.autoLoggedCamKey !== camKey) {
+          const effLim = nearCam.limit ? Math.min(vp.cap, nearCam.limit) : limit;
+          addPassLog(nearCam.name, speed, effLim, 'auto');
+          st.autoLoggedCamKey = camKey;
+        }
+        if (!nearCam || minD > 120) st.autoLoggedCamKey = null;
+
+        if (camAlertLevel === 'none' || camAlertLevel === 'safe') {
+          if (!nearCam || minD > 1100) {
+            st.announcedAdvanceKey = null;
+            st.announcedCamKey = null;
+            st.announcedCamLevel = null;
+          }
+        }
+        if (camAlertLevel === 'critical') {
+          if (st.announcedCamKey !== camKey || st.announcedCamLevel !== 'critical') {
+            beep(980);
+            speak(tSpeak.speakCrit(Math.round(minD), nearCam.limit || limit));
+            st.announcedCamKey = camKey;
+            st.announcedCamLevel = 'critical';
+            st.lastBeep = now;
+          }
+        } else if (camAlertLevel === 'warn') {
+          if (st.announcedCamKey !== camKey) {
+            beep(760);
+            speak(tSpeak.speakWarn(Math.round(minD), nearCam.limit || limit));
+            st.announcedCamKey = camKey;
+            st.announcedCamLevel = 'warn';
+            st.lastBeep = now;
+          }
+        } else if (camAlertLevel === 'hotspot') {
+          if (st.announcedAdvanceKey !== camKey) {
+            beep(700);
+            speak(`注意，前方 ${Math.round(minD)} 公尺為測速經常出沒點，速限 ${nearCam.limit || limit} 公里`);
+            st.announcedAdvanceKey = camKey;
+          }
+        } else if (camAlertLevel === 'advance') {
+          if (st.announcedAdvanceKey !== camKey) {
+            beep(660);
+            speak(`前方 ${Math.round(minD)} 公尺有測速照相，速限 ${nearCam.limit || limit} 公里`);
+            st.announcedAdvanceKey = camKey;
+          }
+        } else if (over && speed >= limit + 2 && st.overMode !== 'silent' && now - st.lastOverSpeak >= 20) {
+          if (st.overMode === 'both' || st.overMode === 'beep') beep(880);
+          if (st.overMode === 'both' || st.overMode === 'voice') speak(tSpeak.speakOver(limit));
+          st.lastOverSpeak = now;
+          st.lastBeep = now;
+        }
+        if (!over) st.lastOverSpeak = 0;
+
+        // Traffic Light Card: Auto-hide completely when on Highway or no traffic lights nearby
+        const tlCardEl = document.getElementById('tl-card');
+        const rn = String(st.roadName || '');
+        const isHwy = /國道|高速|快速|Freeway|Expressway|台61|台62|台64|台65|台66|台68|台72|台74|台76|台78|台82|台84|台86|台88/i.test(rn)
+          || (st.roadLimit !== null && st.roadLimit >= 80);
+
+        let nearestSigDist = Infinity;
+        if (st.gpsReady && st.pos && st.signals.length > 0) {
+          st.signals.forEach((sg) => {
+            const d = hav(st.pos[0], st.pos[1], sg.lat, sg.lng);
+            if (d < nearestSigDist) nearestSigDist = d;
+          });
+        }
+        const hasSignal = !isHwy && (st.liveSignal || st.stopStart || (st.greenUntil && Date.now() < st.greenUntil) || nearestSigDist <= 600);
+        tlCardEl.classList.toggle('hidden', !hasSignal);
+
+        const tlR = document.getElementById('tl-r'), tlY = document.getElementById('tl-y'), tlG = document.getElementById('tl-g');
+        const tlState = document.getElementById('tl-state');
+        tlR.className = 'w-4 h-4 rounded-full bg-red-950 transition-all';
+        tlY.className = 'w-4 h-4 rounded-full bg-amber-950 transition-all';
+        tlG.className = 'w-4 h-4 rounded-full bg-emerald-950 transition-all';
+
+        if (st.liveSignal) {
+          const ph = String(st.liveSignal.phase || 'green').toLowerCase();
+          document.getElementById('tl-sec').textContent = st.liveSignal.countdownSec;
+          document.getElementById('tl-to-red').textContent = st.liveSignal.toRedText || '交控即時推播';
+          if (ph === 'red') {
+            tlState.textContent = (I18N[st.lang] || I18N['zh-TW']).tlRed;
+            tlR.className = 'w-4 h-4 rounded-full bg-red-500 shadow-[0_0_10px_#ef4444]';
+          } else if (ph === 'yellow' || st.liveSignal.countdownSec <= 3) {
+            tlState.textContent = (I18N[st.lang] || I18N['zh-TW']).tlYel;
+            tlY.className = 'w-4 h-4 rounded-full bg-amber-400 shadow-[0_0_10px_#fbbf24]';
+          } else {
+            tlState.textContent = (I18N[st.lang] || I18N['zh-TW']).tlGrn;
+            tlG.className = 'w-4 h-4 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]';
+          }
+        } else if (st.stopStart && st.stopTarget) {
+          const elapsed = Math.round((Date.now() - st.stopStart) / 1000);
+          let histSec = null;
+          try {
+            const hist = JSON.parse(localStorage.getItem('tw_sig_hist') || '{}');
+            if (hist[st.stopTarget.id]) histSec = hist[st.stopTarget.id].redSec;
+          } catch (e) {}
+          if (histSec) {
+            const rem = Math.max(0, histSec - elapsed);
+            document.getElementById('tl-sec').textContent = rem;
+            if (rem <= 3 && rem > 0) {
+              tlState.textContent = (I18N[st.lang] || I18N['zh-TW']).tlSoonGrn;
+              tlY.className = 'w-4 h-4 rounded-full bg-amber-400 shadow-[0_0_10px_#fbbf24]';
+            } else {
+              tlState.textContent = (I18N[st.lang] || I18N['zh-TW']).tlRedCd;
+              tlR.className = 'w-4 h-4 rounded-full bg-red-500 shadow-[0_0_10px_#ef4444]';
+            }
+          } else {
+            tlState.textContent = (I18N[st.lang] || I18N['zh-TW']).tlRed;
+            tlR.className = 'w-4 h-4 rounded-full bg-red-500 shadow-[0_0_10px_#ef4444]';
+            document.getElementById('tl-sec').textContent = elapsed;
+          }
+        } else if (st.greenUntil && Date.now() < st.greenUntil) {
+          tlState.textContent = (I18N[st.lang] || I18N['zh-TW']).tlGo;
+          tlG.className = 'w-4 h-4 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]';
+          document.getElementById('tl-sec').textContent = 'GO';
+        } else if (st.gpsReady && st.pos && st.signals.length > 0) {
+          tlState.textContent = (I18N[st.lang] || I18N['zh-TW']).tlMon;
+          tlG.className = 'w-4 h-4 rounded-full bg-emerald-400/70';
+          document.getElementById('tl-dist').textContent = nearestSigDist < 1000 ? `${Math.round(nearestSigDist)}m` : `${(nearestSigDist / 1000).toFixed(1)}km`;
+          document.getElementById('tl-sec').textContent = '--';
+        } else {
+          tlState.textContent = (I18N[st.lang] || I18N['zh-TW']).tlGps;
+          document.getElementById('tl-dist').textContent = '--';
+          document.getElementById('tl-sec').textContent = '--';
+        }
+      }
+
+      const sm = document.getElementById('settings-modal');
+      document.getElementById('btn-settings').addEventListener('click', () => {
+        document.getElementById('api-endpoint').value = st.apiUrl;
+        sm.classList.remove('hidden');
+      });
+      document.getElementById('close-settings').addEventListener('click', () => sm.classList.add('hidden'));
+
+      document.querySelectorAll('.v-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          st.veh = b.getAttribute('data-v');
+          document.querySelectorAll('.v-btn').forEach((x) => {
+            x.className = x === b
+              ? 'v-btn py-2 rounded-lg bg-zinc-200 text-zinc-900 text-xs font-bold'
+              : 'v-btn py-2 rounded-lg bg-[#222732] text-xs font-semibold text-zinc-300';
+          });
+          document.getElementById('top-veh-pill').textContent = VEH[st.veh].pill;
+          document.getElementById('footer-tip').textContent = VEH[st.veh].tip;
+          renderHUD();
+        });
+      });
+
+      document.getElementById('btn-save-api').addEventListener('click', () => {
+        const val = document.getElementById('api-endpoint').value.trim();
+        if (val && !val.startsWith('https://')) {
+          toast('僅接受 https:// 加密網址', 'err');
+          return;
+        }
+        st.apiUrl = val;
+        try { localStorage.setItem('tw_hud_api', val); } catch (e) {}
+        toast(val ? '已儲存即時交控端點' : '已清除自訂端點', 'ok');
+        pollLiveApi();
+      });
+
+      document.getElementById('btn-retry-gps').addEventListener('click', () => {
+        sm.classList.add('hidden');
+        startRealGPS();
+      });
+
+      document.getElementById('btn-clear-priv').addEventListener('click', () => {
+        try {
+          localStorage.removeItem('tw_sig_hist');
+          localStorage.removeItem('tw_hud_cams');
+          localStorage.removeItem('tw_hud_hotspots');
+        } catch (e) {}
+        st.reports = [];
+        st.stopStart = null;
+        st.stopTarget = null;
+        toast('已清除本機位置與快取紀錄', 'ok');
+        renderHUD();
+      });
+
+      try {
+        const ui = JSON.parse(localStorage.getItem('tw_hud_ui') || '{}');
+        if (ui.lang && I18N[ui.lang]) st.lang = ui.lang;
+        if (ui.voiceRate) st.voiceRate = ui.voiceRate;
+        if (ui.soundVol) st.soundVol = ui.soundVol;
+        if (ui.overMode) st.overMode = ui.overMode;
+        if (typeof ui.hudMirror === 'boolean') st.hudMirror = ui.hudMirror;
+        if (ui.hudScale) st.hudScale = ui.hudScale;
+        if (ui.pipSize) st.pipSize = ui.pipSize;
+        if (ui.miniScale) st.miniScale = ui.miniScale;
+        if (ui.hudTheme && THEMES[ui.hudTheme]) st.hudTheme = ui.hudTheme;
+        if (ui.tlPos) st.tlPos = ui.tlPos;
+        if (typeof ui.showTlSec === 'boolean') st.showTlSec = ui.showTlSec;
+      } catch (e) {}
+
+      function saveUI() {
+        try {
+          localStorage.setItem('tw_hud_ui', JSON.stringify({
+            lang: st.lang, voiceRate: st.voiceRate, soundVol: st.soundVol, overMode: st.overMode,
+            hudMirror: st.hudMirror, hudScale: st.hudScale, pipSize: st.pipSize, miniScale: st.miniScale, hudTheme: st.hudTheme, tlPos: st.tlPos, showTlSec: st.showTlSec
+          }));
+        } catch (e) {}
+      }
+
+      function applyUI() {
+        const t = I18N[st.lang] || I18N['zh-TW'];
+        document.getElementById('btn-settings').textContent = t.setBtn;
+        document.getElementById('btn-log-speed').textContent = t.logBtn;
+        document.getElementById('btn-view-logs').textContent = t.logsBtn;
+        document.getElementById('log-title').textContent = t.logTitle;
+        document.getElementById('btn-clear-logs').textContent = t.clearLogs;
+        document.getElementById('btn-open-manual').textContent = t.manualBtn;
+        document.getElementById('set-title').textContent = t.setTitle;
+        document.getElementById('over-pill').textContent = t.over;
+        document.getElementById('lbl-limit-ring').textContent = t.limit;
+        document.getElementById('tl-unit').textContent = t.secUnit;
+        document.getElementById('lbl-lang').textContent = t.lblLang;
+        document.getElementById('lbl-rate').innerHTML = `${t.lblRate} <span id="rate-val" class="text-zinc-100 font-bold">${st.voiceRate.toFixed(1)}x</span>`;
+        document.getElementById('lbl-vol').innerHTML = `${t.lblVol} <span id="vol-val" class="text-zinc-100 font-bold">${Math.round(st.soundVol * 100)}%</span>`;
+        document.getElementById('lbl-over-mode').textContent = t.lblOverMode;
+        document.getElementById('btn-test-sound').textContent = t.testSound;
+        document.getElementById('btn-voice').textContent = st.sound ? t.voiceOn : t.voiceOff;
+        document.getElementById('lbl-ui').textContent = t.lblUi;
+        document.getElementById('lbl-theme').textContent = t.lblTheme;
+        document.getElementById('lbl-size').textContent = t.lblSize;
+        document.getElementById('btn-mirror').textContent = st.hudMirror ? t.mirrorOn : t.mirrorOff;
+        document.getElementById('btn-tl-pos').textContent = st.tlPos === 'bl' ? t.tlBl : t.tlBr;
+        document.getElementById('btn-tl-sec').textContent = st.showTlSec ? t.tlSecOn : t.tlSecOff;
+        document.getElementById('tl-sec-wrap').classList.toggle('hidden', !st.showTlSec);
+        document.getElementById('lbl-veh').textContent = t.lblVeh;
+        document.getElementById('lbl-rep').textContent = t.lblRep;
+        document.getElementById('lbl-api').textContent = t.lblApi;
+        document.getElementById('btn-save-api').textContent = t.saveApi;
+        document.getElementById('btn-retry-gps').textContent = t.retryGps;
+        document.getElementById('btn-clear-priv').textContent = t.clearPriv;
+        document.getElementById('lbl-import').textContent = t.lblImport;
+        document.getElementById('btn-update-cams').textContent = t.updCams;
+        document.getElementById('man-title').textContent = t.manTitle;
+        document.getElementById('voice-rate').value = st.voiceRate;
+        document.getElementById('sound-vol').value = st.soundVol;
+
+        document.querySelectorAll('.om-btn').forEach((b) => {
+          const k = b.getAttribute('data-om');
+          const active = k === st.overMode;
+          if (t.omModes && t.omModes[k]) b.textContent = t.omModes[k];
+          b.className = active
+            ? 'om-btn py-1.5 px-1 rounded-lg bg-zinc-200 text-zinc-900 text-[10px] font-bold'
+            : 'om-btn py-1.5 px-1 rounded-lg bg-[#222732] text-zinc-300 text-[10px] font-semibold';
+        });
+        document.querySelectorAll('.r-btn').forEach((b) => {
+          const k = b.getAttribute('data-r');
+          if (t.reps[k]) b.textContent = t.reps[k];
+        });
+        document.querySelectorAll('.v-btn').forEach((b) => {
+          const k = b.getAttribute('data-v');
+          if (t.vehs && t.vehs[k]) b.textContent = t.vehs[k];
+        });
+
+        const mainEl = document.querySelector('main');
+        const tlCard = document.getElementById('tl-card');
+        mainEl.classList.toggle('hud-mirror', st.hudMirror);
+        tlCard.classList.toggle('right-4', st.tlPos !== 'bl');
+        tlCard.classList.toggle('left-4', st.tlPos === 'bl');
+
+        const th = THEMES[st.hudTheme] || THEMES.comfort;
+        document.body.style.background = th.bg;
+        const sc = document.getElementById('speed-card');
+        sc.className = `oem-card relative w-64 h-64 sm:w-80 sm:h-80 rounded-full border-2 flex flex-col items-center justify-center text-center transition-all overflow-hidden ${th.ring}`;
+        sc.style.background = th.cardBg;
+        sc.style.opacity = th.dim;
+        const trk = document.getElementById('gauge-track');
+        if (trk) trk.setAttribute('stroke', th.track);
+        tlCard.style.transform = `${st.hudMirror ? 'scaleX(-1) ' : ''}scale(${th.tlScale})`;
+        tlCard.style.transformOrigin = st.tlPos === 'bl' ? 'bottom left' : 'bottom right';
+        document.getElementById('hud-gauge-wrap').style.transform = `scale(${st.hudScale})`;
+        document.getElementById('hud-speed').className = `text-7xl sm:text-8xl font-extrabold tabular-nums tracking-tight leading-none ${th.num}`;
+
+        document.querySelectorAll('.theme-btn').forEach((b) => {
+          const k = b.getAttribute('data-theme');
+          const active = k === st.hudTheme;
+          if (t.modes[k]) b.textContent = t.modes[k];
+          b.className = active
+            ? 'theme-btn py-1.5 px-3 rounded-lg bg-zinc-200 text-zinc-900 text-[11px] font-bold'
+            : 'theme-btn py-1.5 px-3 rounded-lg bg-[#222732] text-zinc-300 text-[11px] font-semibold';
+        });
+        document.querySelectorAll('.lang-btn').forEach((b) => {
+          const active = b.getAttribute('data-lang') === st.lang;
+          b.className = active
+            ? 'lang-btn px-2.5 py-1 rounded-md bg-zinc-200 text-zinc-900 text-[11px] font-bold'
+            : 'lang-btn px-2.5 py-1 rounded-md bg-[#222732] text-zinc-300 text-[11px] font-semibold';
+        });
+        const mini = document.getElementById('mini-hud');
+        if (mini) mini.style.transform = `scale(${st.miniScale || 1})`;
+        const msl = document.getElementById('mini-scale-lbl');
+        if (msl) msl.textContent = `${(st.miniScale || 1).toFixed(1)}x`;
+        if (mini) mini.style.transformOrigin = 'top right';
+        document.querySelectorAll('.pip-btn').forEach((b) => {
+          const active = b.getAttribute('data-pip') === st.pipSize;
+          b.className = active
+            ? 'pip-btn px-2.5 py-1 rounded-md bg-zinc-200 text-[11px] font-bold text-zinc-900'
+            : 'pip-btn px-2.5 py-1 rounded-md bg-[#222732] text-[11px] font-semibold text-zinc-300';
+        });
+        document.querySelectorAll('.scale-btn').forEach((b, idx) => {
+          const active = parseFloat(b.getAttribute('data-scale')) === st.hudScale;
+          if (t.sizes[idx]) b.textContent = t.sizes[idx];
+          b.className = active
+            ? 'scale-btn px-2.5 py-1 rounded-md bg-zinc-200 text-[11px] font-bold text-zinc-900'
+            : 'scale-btn px-2.5 py-1 rounded-md bg-[#222732] text-[11px] font-semibold text-zinc-300';
+        });
+      }
+
+      document.getElementById('btn-voice').addEventListener('click', () => {
+        st.sound = !st.sound;
+        saveUI();
+        applyUI();
+      });
+      document.getElementById('btn-test-sound').addEventListener('click', () => {
+        const prev = st.sound;
+        st.sound = true;
+        unlockAudio();
+        beep(880);
+        speak((I18N[st.lang] || I18N['zh-TW']).testPhrase);
+        toast('已播放試音與語音測試', 'ok');
+        st.sound = prev;
+      });
+      document.getElementById('voice-rate').addEventListener('input', function () {
+        st.voiceRate = parseFloat(this.value) || 1.1;
+        saveUI(); applyUI();
+      });
+      document.getElementById('sound-vol').addEventListener('input', function () {
+        st.soundVol = parseFloat(this.value) || 0.8;
+        saveUI(); applyUI();
+      });
+      document.querySelectorAll('.om-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          st.overMode = b.getAttribute('data-om') || 'both';
+          saveUI(); applyUI(); unlockAudio();
+          const t = I18N[st.lang] || I18N['zh-TW'];
+          if (st.overMode === 'both') { beep(880); speak(t.speakOver(60)); }
+          else if (st.overMode === 'beep') beep(880);
+          else if (st.overMode === 'voice') speak(t.speakOver(60));
+        });
+      });
+      document.querySelectorAll('.lang-btn').forEach((b) => {
+        b.addEventListener('click', () => { st.lang = b.getAttribute('data-lang'); saveUI(); applyUI(); renderHUD(); });
+      });
+      document.getElementById('btn-mirror').addEventListener('click', () => { st.hudMirror = !st.hudMirror; saveUI(); applyUI(); });
+      document.getElementById('btn-tl-pos').addEventListener('click', () => { st.tlPos = st.tlPos === 'br' ? 'bl' : 'br'; saveUI(); applyUI(); });
+      document.getElementById('btn-tl-sec').addEventListener('click', () => { st.showTlSec = !st.showTlSec; saveUI(); applyUI(); });
+      document.getElementById('btn-bg-pip').addEventListener('click', toggleBackgroundMode);
+      document.getElementById('btn-bg-mode').addEventListener('click', toggleBackgroundMode);
+      document.getElementById('btn-close-mini').addEventListener('click', () => {
+        if (st.bgMode) toggleBackgroundMode();
+      });
+
+      (function () {
+        const el = document.getElementById('mini-hud');
+        if (!el) return;
+        let dragStart = null, pinchStartDist = 0, pinchStartScale = 1;
+        el.addEventListener('touchstart', (e) => {
+          if (e.target.closest('button')) return;
+          if (e.touches.length === 2) {
+            pinchStartDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+            pinchStartScale = st.miniScale || 1;
+            dragStart = null;
+          } else if (e.touches.length === 1) {
+            const r = el.getBoundingClientRect();
+            dragStart = { x: e.touches[0].clientX - r.left, y: e.touches[0].clientY - r.top };
+          }
+        }, { passive: true });
+        el.addEventListener('touchmove', (e) => {
+          if (e.touches.length === 2 && pinchStartDist > 0) {
+            e.preventDefault();
+            const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+            st.miniScale = Math.max(0.6, Math.min(1.6, Math.round((pinchStartScale * (d / pinchStartDist)) * 10) / 10));
+            applyUI();
+          } else if (e.touches.length === 1 && dragStart) {
+            e.preventDefault();
+            el.style.right = 'auto';
+            el.style.left = Math.max(8, Math.min(window.innerWidth - 140, e.touches[0].clientX - dragStart.x)) + 'px';
+            el.style.top = Math.max(8, Math.min(window.innerHeight - 90, e.touches[0].clientY - dragStart.y)) + 'px';
+          }
+        }, { passive: false });
+        el.addEventListener('touchend', () => {
+          if (pinchStartDist > 0) saveUI();
+          dragStart = null; pinchStartDist = 0;
+        });
+      })();
+      document.querySelectorAll('.pip-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          st.pipSize = b.getAttribute('data-pip') || 'sm';
+          st.miniScale = st.pipSize === 'lg' ? 1.3 : st.pipSize === 'md' ? 1.0 : 0.8;
+          saveUI(); applyUI(); renderHUD();
+        });
+      });
+      const dimEl = document.getElementById('bg-dim-overlay');
+      document.getElementById('btn-dim-screen').addEventListener('click', () => {
+        sm.classList.add('hidden');
+        dimEl.classList.remove('hidden');
+        unlockAudio();
+        startSilentKeepAlive();
+      });
+      let lastDimTap = 0;
+      dimEl.addEventListener('click', () => {
+        const nowTap = Date.now();
+        if (nowTap - lastDimTap < 400) dimEl.classList.add('hidden');
+        lastDimTap = nowTap;
+      });
+      document.querySelectorAll('.scale-btn').forEach((b) => {
+        b.addEventListener('click', () => { st.hudScale = parseFloat(b.getAttribute('data-scale')) || 1; saveUI(); applyUI(); });
+      });
+      document.querySelectorAll('.theme-btn').forEach((b) => {
+        b.addEventListener('click', () => { st.hudTheme = b.getAttribute('data-theme') || 'comfort'; saveUI(); applyUI(); });
+      });
+
+      const lm = document.getElementById('log-modal');
+      document.getElementById('btn-view-logs').addEventListener('click', () => { renderPassLogs(); lm.classList.remove('hidden'); });
+      document.getElementById('close-logs').addEventListener('click', () => lm.classList.add('hidden'));
+      document.getElementById('btn-clear-logs').addEventListener('click', () => {
+        st.passLogs = [];
+        try { localStorage.removeItem('tw_hud_pass_logs'); } catch (e) {}
+        renderPassLogs();
+        toast('已清空通過紀錄', 'ok');
+      });
+      document.getElementById('btn-log-speed').addEventListener('click', () => {
+        const curSpd = (st.gpsReady && st.gpsSpeed !== null) ? Math.round(st.gpsSpeed) : null;
+        if (curSpd === null) { toast('尚未取得車速，無法記錄', 'warn'); return; }
+        const curLim = parseInt(document.getElementById('hud-limit').textContent, 10);
+        const effLim = Number.isNaN(curLim) ? null : curLim;
+        addPassLog(st.roadName || '手動記錄點', curSpd, effLim, 'manual');
+        const statusTxt = effLim === null ? '已記錄' : (curSpd <= effLim ? '未超速安全' : '已超速');
+        toast(`已記錄 ${curSpd} km/h${effLim !== null ? `（速限 ${effLim} · ${statusTxt}）` : ''}`, effLim !== null && curSpd > effLim ? 'err' : 'ok');
+      });
+
+      const mm = document.getElementById('manual-modal');
+      document.getElementById('btn-open-manual').addEventListener('click', () => mm.classList.remove('hidden'));
+      document.getElementById('close-manual').addEventListener('click', () => mm.classList.add('hidden'));
+
+      document.getElementById('btn-update-cams').addEventListener('click', async function () {
+        if (!st.apiUrl || !st.apiUrl.startsWith('https://')) {
+          toast('請先填寫並儲存 Cloudflare Worker API 網址', 'warn');
+          return;
+        }
+        const btn = this, prevTxt = btn.textContent;
+        btn.textContent = '更新中...'; btn.disabled = true;
+        try {
+          const res = await fetch(`${st.apiUrl.replace(/\/$/, '')}/cameras`);
+          const d = await res.json();
+          if (d && d.ok && Array.isArray(d.cameras) && d.cameras.length > 0) {
+            CAMERAS.length = 0;
+            d.cameras.forEach((c) => { if (inTW(c.lat, c.lng)) CAMERAS.push(c); });
+            try { localStorage.setItem('tw_hud_cams_synced', JSON.stringify(CAMERAS)); } catch (e) {}
+            document.getElementById('cam-count-tag').textContent = `已載入 ${CAMERAS.length} 支`;
+            document.getElementById('radar-sub').textContent = `全台 ${CAMERAS.length} 支監測中`;
+            toast(`已自動更新共 ${CAMERAS.length} 支測速照相`, 'ok');
+            renderHUD();
+          } else {
+            toast(d && d.error === 'CAMERAS_CSV_URL_NOT_SET' ? 'Worker 尚未設定 CAMERAS_CSV_URL 變數' : `更新未成功 (${(d && d.error) || '回傳 0 筆'})`, 'warn');
+          }
+        } catch (e) {
+          toast('更新失敗，請檢查網路或 Worker 網址', 'err');
+        } finally {
+          btn.textContent = prevTxt; btn.disabled = false;
+        }
+      });
+
+      document.getElementById('csv-file').addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        const rd = new FileReader();
+        rd.onload = () => {
+          let cnt = 0;
+          const txt = String(rd.result || '');
+          try {
+            if (f.name.endsWith('.json')) {
+              const arr = JSON.parse(txt);
+              (Array.isArray(arr) ? arr : arr.records || []).forEach((r) => {
+                const lat = parseFloat(r.lat || r.Latitude || r['緯度']);
+                const lng = parseFloat(r.lng || r.lon || r.Longitude || r['經度']);
+                const lim = parseInt(r.limit || r.Limit || r['速限'], 10);
+                if (inTW(lat, lng)) { CAMERAS.push({ name: r.Address || r.name || r['設置位置'] || '匯入測速', limit: lim > 0 ? lim : null, lat, lng, dir: r.direct || '', type: 'fixed' }); cnt++; }
+              });
+            } else {
+              txt.split(/\r?\n/).slice(1).forEach((ln) => {
+                const cols = ln.split(',');
+                const nums = cols.map((c) => parseFloat(c.trim())).filter((n) => !Number.isNaN(n));
+                const lat = nums.find((n) => n >= 21.5 && n <= 26.8);
+                const lng = nums.find((n) => n >= 118.0 && n <= 122.5);
+                const lim = nums.find((n) => n >= 20 && n <= 120);
+                if (lat && lng && inTW(lat, lng)) { CAMERAS.push({ name: [cols[0], cols[2]].filter(Boolean).join(' ') || '匯入測速', limit: lim || null, lat, lng, dir: cols[7] || '', type: 'fixed' }); cnt++; }
+              });
+            }
+          } catch (err) {}
+          try { localStorage.setItem('tw_hud_cams', JSON.stringify(CAMERAS)); } catch (err) {}
+          document.getElementById('cam-count-tag').textContent = `已載入 ${CAMERAS.length} 支`;
+          toast(cnt > 0 ? `已永久儲存共 ${CAMERAS.length} 支測速照相` : '未解析到有效座標', cnt > 0 ? 'ok' : 'warn');
+        };
+        rd.readAsText(f);
+      });
+
+      document.querySelectorAll('.r-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          if (!st.gpsReady || !st.pos) { toast('需先取得真實 GPS 定位才能標記目前路段', 'warn'); return; }
+          const k = b.getAttribute('data-r');
+          const titles = { hotspot: '經常出沒測速點', mobile: '流動測速照相', debris: '前方路面掉落物', accident: '前方交通事故', congestion: '前方塞車回堵' };
+          if (k === 'hotspot') {
+            const curLim = parseInt(document.getElementById('hud-limit').textContent, 10);
+            const hs = { name: `${st.roadName || '自訂'} 經常出沒點`, limit: Number.isNaN(curLim) ? 50 : curLim, lat: st.pos[0], lng: st.pos[1], dir: '雙向', type: 'hotspot' };
+            HOTSPOTS.push(hs);
+            try {
+              const saved = JSON.parse(localStorage.getItem('tw_hud_hotspots') || '[]');
+              saved.push(hs);
+              localStorage.setItem('tw_hud_hotspots', JSON.stringify(saved));
+            } catch (e) {}
+          } else {
+            st.reports.push({ kind: k, name: titles[k], title: titles[k], lat: st.pos[0], lng: st.pos[1], limit: null });
+          }
+          toast(`已標記：${titles[k]}`, 'warn');
+          renderHUD();
+        });
+      });
+
+      applyUI();
+      document.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
+      document.addEventListener('click', unlockAudio, { once: true });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') requestWakeLock();
+      });
+      requestWakeLock();
+      loadOverpassCameras();
+      startRealGPS();
+      setInterval(() => { if (st.stopStart) renderHUD(); }, 1000);
+      setInterval(pollLiveApi, 2000);
+
+      const tp = document.getElementById('test-panel');
+      document.getElementById('btn-test-panel').addEventListener('click', () => tp.classList.toggle('hidden'));
+      document.getElementById('btn-sim-toggle').addEventListener('click', function () {
+        st.simMode = !st.simMode;
+        this.textContent = st.simMode ? '模擬中' : '真實 GPS';
+        if (!st.simMode) { st.liveSignal = null; st.gpsReady = false; st.gpsSpeed = null; startRealGPS(); }
+        renderHUD();
+      });
+      document.getElementById('btn-auto-run').addEventListener('click', function () {
+        st.autoPlay = !st.autoPlay;
+        this.textContent = st.autoPlay ? '暫停' : '自動跑';
+      });
+      document.getElementById('sim-spd').addEventListener('input', function () {
+        st.simSpeed = parseInt(this.value, 10);
+        document.getElementById('sim-spd-val').textContent = st.simSpeed;
+        renderHUD();
+      });
+      document.getElementById('sim-dist').addEventListener('input', function () {
+        st.simDist = parseInt(this.value, 10);
+        document.getElementById('sim-dist-val').textContent = st.simDist;
+        renderHUD();
+      });
+      document.getElementById('sim-leg').addEventListener('change', function () {
+        st.simLeg = parseInt(this.value, 10) || 0;
+        const w = SIM_ROUTE[st.simLeg] || SIM_ROUTE[0];
+        st.simSpeed = w.baseSpd; st.simDist = 260;
+        renderHUD();
+      });
+      document.querySelectorAll('.sim-tl-btn').forEach((b) => {
+        b.addEventListener('click', () => { st.simTl = b.getAttribute('data-tl'); renderHUD(); });
+      });
+      if (st.simMode) {
+        tp.classList.remove('hidden');
+        renderHUD();
+      }
+      let simTick = 0;
+      setInterval(() => {
+        if (!st.simMode || !st.autoPlay) return;
+        simTick++;
+        const wp = SIM_ROUTE[st.simLeg] || SIM_ROUTE[0];
+        st.simDist -= Math.max(6, Math.round((st.simSpeed / 3.6) * 0.65));
+        if (st.simDist < 95 && st.simDist > 10 && st.simSpeed > wp.lim) {
+          st.simSpeed = Math.max(wp.lim - 2, st.simSpeed - 6);
+        }
+        if (!wp.hwy) {
+          const ph = simTick % 16;
+          st.simTl = ph < 6 ? 'red' : ph < 8 ? 'yellow' : ph < 11 ? 'go' : 'green';
+        }
+        if (st.simDist <= 5) {
+          st.simLeg = (st.simLeg + 1) % SIM_ROUTE.length;
+          const nw = SIM_ROUTE[st.simLeg];
+          st.simDist = 260; st.simSpeed = nw.baseSpd;
+          document.getElementById('sim-leg').value = String(st.simLeg);
+        }
+        document.getElementById('sim-spd').value = st.simSpeed;
+        document.getElementById('sim-spd-val').textContent = st.simSpeed;
+        document.getElementById('sim-dist').value = st.simDist;
+        document.getElementById('sim-dist-val').textContent = st.simDist;
+        renderHUD();
+      }, 500);
+    })();
+  </script>
+</body>
+</html>
